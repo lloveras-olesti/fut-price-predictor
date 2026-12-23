@@ -1,0 +1,14 @@
+# Datos reales y modelos: nunca se publican (solo la temporada demo, que es sintética)
+/data/*
+!/data/inbox/
+/data/inbox/*
+!/data/inbox/demo/
+/models/
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.streamlit/secrets.toml

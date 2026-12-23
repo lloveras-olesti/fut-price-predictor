@@ -1,0 +1,89 @@
+"""Temporadas: todo lo que cambia de un año a otro vive en seasons/<temporada>.toml."""
+
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+POSITIONS = ["GK", "CB", "LB", "RB", "LWB", "RWB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "CF", "ST"]
+
+
+class SeasonError(Exception):
+    """Problema que la persona puede arreglar; el CLI lo muestra sin traza."""
+
+
+def text_key(value: object) -> str:
+    """Clave para comparar nombres sin depender de espacios, guiones ni mayúsculas."""
+    return re.sub(r"[\W_]+", "", str(value)).lower()
+
+
+@dataclass
+class Season:
+    id: str
+    name: str
+    price_cuts: str | list[int] = "auto"
+    min_cards: int = 80
+    playstyle_min: int = 20
+    chemistry_boost: list[str] = field(default_factory=list)
+    columns: dict[str, str] = field(default_factory=dict)
+    release_fixes: dict[str, str] = field(default_factory=dict)
+    club_fixes: dict[str, str] = field(default_factory=dict)
+    root: Path = ROOT
+
+    @property
+    def inbox(self) -> Path:
+        return self.root / "data" / "inbox" / self.id
+
+    @property
+    def cards_file(self) -> Path:
+        return self.root / "data" / "processed" / self.id / "cards.csv"
+
+    @property
+    def model_dir(self) -> Path:
+        return self.root / "models" / self.id
+
+
+def _check_id(season_id: str) -> str:
+    season_id = season_id.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", season_id):
+        raise SeasonError(f"Nombre de temporada no válido: {season_id!r}. Usa algo como fc27.")
+    return season_id
+
+
+def load_season(season_id: str, root: Path = ROOT) -> Season:
+    season_id = _check_id(season_id)
+    path = root / "seasons" / f"{season_id}.toml"
+    if not path.exists():
+        raise SeasonError(f"No existe {path}. Créala con: python -m futprice new {season_id}")
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8-sig"))  # el Bloc de notas puede añadir BOM
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise SeasonError(f"{path.name} tiene un error de formato: {e}") from e
+    try:
+        season = Season(id=season_id, root=root, **raw)
+    except TypeError as e:
+        raise SeasonError(f"{path.name}: opción desconocida o sin nombre ({e})") from e
+    cuts = season.price_cuts
+    if cuts != "auto" and not (isinstance(cuts, list) and len(cuts) == 2 and 0 < cuts[0] < cuts[1]):
+        raise SeasonError(f'{path.name}: price_cuts debe ser "auto" o dos precios crecientes')
+    return season
+
+
+def create_season(season_id: str, root: Path = ROOT) -> Season:
+    season_id = _check_id(season_id)
+    path = root / "seasons" / f"{season_id}.toml"
+    if path.exists():
+        raise SeasonError(f"{path} ya existe")
+    match = re.fullmatch(r"fc(\d+)", season_id)
+    name = f"EA FC {match[1]}" if match else season_id
+    template = (root / "seasons" / "_template.toml").read_text(encoding="utf-8")
+    path.write_text(template.replace("{name}", name), encoding="utf-8")
+    season = load_season(season_id, root)
+    season.inbox.mkdir(parents=True, exist_ok=True)
+    return season
+
+
+def list_seasons(root: Path = ROOT) -> list[str]:
+    return sorted(p.stem for p in (root / "seasons").glob("*.toml") if not p.stem.startswith("_"))

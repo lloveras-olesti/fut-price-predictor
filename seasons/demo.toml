@@ -1,0 +1,6 @@
+# Temporada de demostración: datos 100 % sintéticos (scripts/make_demo_data.py).
+name = "Demo (datos sintéticos)"
+price_cuts = "auto"
+min_cards = 30
+playstyle_min = 10
+chemistry_boost = ["Winter Boost"]

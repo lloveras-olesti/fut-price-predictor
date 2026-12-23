@@ -1,0 +1,155 @@
+"""Interfaz local. Ábrela con app.bat o con: streamlit run app.py"""
+
+import pandas as pd
+import streamlit as st
+
+from futprice.clean import DETAIL_STATS, FACE_STATS
+from futprice.config import POSITIONS, SeasonError, list_seasons, load_season
+from futprice.predict import band_labels, format_price, load_model, load_results, predict_card
+from futprice.train import PROBS, to_band
+
+st.set_page_config(page_title="Predictor de precios FUT", page_icon="⚽", layout="centered")
+
+
+@st.cache_data
+def cached_results(season_id: str, stamp: float):
+    return load_results(load_season(season_id))
+
+
+@st.cache_resource
+def cached_model(season_id: str, stamp: float):
+    return load_model(load_season(season_id))
+
+
+def show_prediction(probs: pd.Series, cuts: list[int]) -> int:
+    labels = band_labels(cuts)
+    best = int(probs.to_numpy().argmax())
+    st.metric("Rango de precio previsto (monedas)", labels[best])
+    for label, p in zip(labels, probs, strict=True):
+        st.progress(float(min(max(p, 0), 1)), text=f"{label} · {p:.0%}")
+    return best
+
+
+def pick_card(cards: pd.DataFrame, key: str) -> pd.Series:
+    left, right = st.columns(2)
+    name = left.selectbox("Jugador", sorted(cards["Name"].unique()), key=f"{key}_name")
+    options = cards[cards["Name"] == name].sort_values("Rating", ascending=False)
+
+    def label(i) -> str:
+        row = options.loc[i]
+        text = f"{row['Release']} · {row['Rating']:.0f}"
+        same = (options["Release"] == row["Release"]) & (options["Rating"] == row["Rating"])
+        if same.sum() > 1:
+            text += f" · {row.get('Club', '')} · n.º {list(options.index[same]).index(i) + 1}"
+        return text
+
+    chosen = right.selectbox("Edición de la carta", options.index, format_func=label, key=f"{key}_card_{name}")
+    return cards.loc[chosen]
+
+
+def tab_card(cards: pd.DataFrame, cuts: list[int]) -> None:
+    card = pick_card(cards, "card")
+    details = [", ".join(card["Pos"]), *(card.get(c) for c in ("Club", "League", "Nation"))]
+    st.caption(" · ".join(str(d) for d in details if pd.notna(d)))
+    names = ["Ritmo", "Tiro", "Pase", "Regate", "Defensa", "Físico"]
+    if "GK" in card["Pos"]:
+        names = ["Estirada", "Paradas", "Saque", "Reflejos", "Velocidad", "Colocación"]
+    stats = [(n, card[s]) for n, s in zip(names, FACE_STATS, strict=True) if s in card and pd.notna(card[s])]
+    if stats:
+        for column, (n, value) in zip(st.columns(len(stats)), stats, strict=True):
+            column.metric(n, f"{value:.0f}")
+    st.divider()
+    if pd.isna(card["p_low"]):
+        st.info("No hay cartas suficientes de esta posición para entrenar un modelo.")
+        return
+    best = show_prediction(card[PROBS], cuts)
+    if pd.notna(card["Price"]):
+        hit = int(to_band(card["Price"], cuts)) == best
+        st.write(
+            f"Precio en los datos: **{format_price(card['Price'])}** · {'✅ acierta' if hit else '❌ falla'} el rango"
+        )
+        st.caption("Predicción hecha por un modelo que no ha visto ninguna carta de este jugador.")
+    else:
+        st.write("Esta carta no tiene precio de mercado en los datos: el modelo estima el que tendría.")
+
+
+def tab_simulate(cards: pd.DataFrame, season, stamp: float) -> None:
+    st.write("Parte de una carta existente y cambia lo que quieras para estimar una carta que aún no ha salido.")
+    base = pick_card(cards, "sim")
+    key = f"sim_{season.id}_{base['CardId']}"
+    left, right = st.columns(2)
+    releases = sorted(cards["Release"].unique())
+    release = left.selectbox("Versión", releases, releases.index(base["Release"]), key=f"{key}_release")
+    positions = right.multiselect("Posiciones", POSITIONS, base["Pos"], key=f"{key}_pos")
+    result = st.container()
+    names = [c for c in ["Rating", "Skills", "WeakFoot", *FACE_STATS, *DETAIL_STATS] if pd.notna(base.get(c))]
+    table = pd.DataFrame({"Atributo": names, "Valor": [int(base[c]) for c in names]})
+    edited = st.data_editor(
+        table,
+        hide_index=True,
+        disabled=["Atributo"],
+        column_config={"Valor": st.column_config.NumberColumn(min_value=1, max_value=99, required=True)},
+        key=f"{key}_table",
+    )
+    if not positions:
+        result.info("Elige al menos una posición.")
+        return
+    card = base.drop(PROBS).to_dict() | dict(zip(edited["Atributo"], edited["Valor"], strict=True))
+    card |= {"Release": release, "Pos": positions}
+    bundle = cached_model(season.id, stamp)
+    by_position = predict_card(pd.DataFrame([card]), bundle, season)
+    if by_position.empty:
+        result.info("No hay modelo para estas posiciones.")
+        return
+    with result:
+        show_prediction(by_position.mean(), bundle["cuts"])
+        st.caption("El modelo ya conoce la carta de partida, así que sin cambios tenderá a repetir su rango real.")
+        if len(by_position) > 1:
+            shown = by_position.set_axis(band_labels(bundle["cuts"]), axis=1)
+            st.dataframe(shown.style.format("{:.0%}"), width="stretch")
+
+
+def tab_quality(metrics: dict) -> None:
+    overall, base = metrics["overall"], metrics["baseline"]
+    names = {"accuracy": "Acierto", "balanced_accuracy": "Acierto equilibrado", "macro_f1": "F1 macro"}
+    for column, (key, name) in zip(st.columns(3), names.items(), strict=True):
+        column.metric(name, f"{overall[key]:.1%}")
+        column.caption(f"Referencia: {base[key]:.1%}")
+    st.caption(
+        f"{metrics['cards_evaluated']} cartas, validación cruzada agrupada por jugador. "
+        f"La referencia es decir siempre el rango más frecuente. Entrenado el {metrics['trained_at'][:10]}."
+    )
+    labels = band_labels(metrics["price_cuts"])
+    st.subheader("Real (filas) frente a previsto (columnas)")
+    st.dataframe(pd.DataFrame(metrics["confusion"], index=labels, columns=labels), width="stretch")
+    st.subheader("Por posición")
+    table = pd.DataFrame(metrics["positions"]).T[["cards", "accuracy", "baseline_accuracy", "auc_first_cut"]]
+    table.columns = ["Cartas", "Acierto", "Referencia", "AUC primer corte"]
+    formats = {"Cartas": "{:.0f}", "Acierto": "{:.1%}", "Referencia": "{:.1%}", "AUC primer corte": "{:.2f}"}
+    st.dataframe(table.style.format(formats), width="stretch")
+
+
+def main() -> None:
+    st.title("⚽ Predictor de precios FUT")
+    ready = [s for s in list_seasons() if (load_season(s).model_dir / "metrics.json").exists()]
+    if not ready:
+        st.warning("Todavía no hay ninguna temporada sincronizada. Ejecuta `sync.bat demo` para probarlo.")
+        return
+    ready.sort(key=lambda s: (s != "demo", s), reverse=True)  # la más reciente primero, la demo al final
+    chosen = st.selectbox("Temporada", ready, format_func=lambda s: load_season(s).name)
+    season = load_season(chosen)
+    stamp = (season.model_dir / "metrics.json").stat().st_mtime
+    cards, metrics = cached_results(chosen, stamp)
+    card, simulate, quality = st.tabs(["Consultar carta", "Simular carta", "Calidad del modelo"])
+    with card:
+        tab_card(cards, metrics["price_cuts"])
+    with simulate:
+        tab_simulate(cards, season, stamp)
+    with quality:
+        tab_quality(metrics)
+
+
+try:
+    main()
+except SeasonError as error:
+    st.error(str(error))

@@ -1,0 +1,26 @@
+# Plantilla de temporada. `sync.bat fcXX` la copia a seasons/fcXX.toml la primera vez.
+# Todo tiene un valor por defecto razonable: solo hay que tocar lo que cambie en el juego.
+
+name = "{name}"
+
+# Fronteras entre los tres rangos de precio, en monedas. "auto" las calcula con los datos,
+# dejando en cada rango una proporción de cartas parecida a la del proyecto original.
+price_cuts = "auto"
+
+# Una posición con menos cartas con precio que estas no se entrena.
+min_cards = 80
+
+# Un estilo de juego que aparezca en menos cartas que estas cuenta como "poco frecuente".
+playstyle_min = 20
+
+# Versiones especiales que dan química extra (cambian cada año). Iconos y héroes se detectan solos.
+chemistry_boost = []
+
+# Nombres de columna de tu CSV que no coincidan con los del proyecto:  "En tu CSV" = "EnElProyecto"
+[columns]
+
+# Versiones que la fuente etiqueta mal:  "Nombre en la fuente" = "Nombre correcto"
+[release_fixes]
+
+# Clubes mal escritos en la fuente:  "Nombre en la fuente" = "Nombre correcto"
+[club_fixes]
