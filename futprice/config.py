@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parent.parent
 POSITIONS = ["GK", "CB", "LB", "RB", "LWB", "RWB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "CF", "ST"]
 
 
+SOURCES = ["fut-data", "csv"]
+
+
 class SeasonError(Exception):
     """Problema que la persona puede arreglar; el CLI lo muestra sin traza."""
 
@@ -23,10 +26,9 @@ def text_key(value: object) -> str:
 class Season:
     id: str
     name: str
-    price_cuts: str | list[int] = "auto"
-    min_cards: int = 80
-    playstyle_min: int = 20
-    chemistry_boost: list[str] = field(default_factory=list)
+    source: str = "csv"
+    price_ranges: int | list[int] = 5
+    glued_words: bool = False
     columns: dict[str, str] = field(default_factory=dict)
     release_fixes: dict[str, str] = field(default_factory=dict)
     club_fixes: dict[str, str] = field(default_factory=dict)
@@ -65,9 +67,15 @@ def load_season(season_id: str, root: Path = ROOT) -> Season:
         season = Season(id=season_id, root=root, **raw)
     except TypeError as e:
         raise SeasonError(f"{path.name}: opción desconocida o sin nombre ({e})") from e
-    cuts = season.price_cuts
-    if cuts != "auto" and not (isinstance(cuts, list) and len(cuts) == 2 and 0 < cuts[0] < cuts[1]):
-        raise SeasonError(f'{path.name}: price_cuts debe ser "auto" o dos precios crecientes')
+    if season.source not in SOURCES:
+        raise SeasonError(f"{path.name}: source debe ser una de {SOURCES}")
+    ranges = season.price_ranges
+    if isinstance(ranges, list):
+        valid = bool(ranges) and ranges[0] > 0 and all(a < b for a, b in zip(ranges, ranges[1:], strict=False))
+    else:
+        valid = isinstance(ranges, int) and 2 <= ranges <= 10
+    if not valid:
+        raise SeasonError(f"{path.name}: price_ranges debe ser un número de 2 a 10 o una lista de precios crecientes")
     return season
 
 

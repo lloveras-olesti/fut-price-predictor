@@ -1,6 +1,6 @@
 # Predictor de precios de cartas de Ultimate Team
 
-**Estima en qué rango de precio se mueve una carta de EA FC Ultimate Team a partir de sus atributos, y se puede reentrenar para cada edición del juego sin tocar código.**
+**Estima el precio de una carta de EA FC Ultimate Team a partir de sus características. Descarga las cartas y precios actuales de internet y se reentrena con un doble clic, temporada tras temporada.**
 
 Nació como mi Trabajo de Fin de Máster sobre EA FC 24: unos notebooks que funcionaban una vez, para un año. Este repositorio es su reconstrucción como proyecto reutilizable: mismo planteamiento, con configuración por temporada, validación más estricta, tests e interfaz.
 
@@ -21,65 +21,76 @@ La temporada `demo` usa jugadores y precios **inventados**, para poder probarlo 
 
 La interfaz tiene tres pestañas:
 
-- **Consultar carta**: eliges jugador y edición, y ves el rango previsto con sus probabilidades.
+- **Consultar carta**: eliges jugador y edición, y ves el precio estimado, su intervalo y la probabilidad de cada rango.
 - **Simular carta**: partes de una carta y cambias atributos, versión o posiciones, para estimar una que aún no ha salido.
-- **Calidad del modelo**: métricas, matriz de confusión y detalle por posición.
+- **Calidad del modelo**: métricas, matriz de confusión, peso de cada variable y detalle por posición.
+
+## Sincronizar EA FC 27
+
+```powershell
+.\sync.bat fc27
+```
+
+Descarga todas las cartas con su precio actual, limpia los datos y reentrena. Repítelo cuando quieras actualizar.
+
+La fuente es [FUT Data](https://datafluxor.com/fut-data), un servicio independiente con una API pensada para programas (EA no ofrece ninguna API pública de precios). La primera vez pide una clave, que se crea gratis en su web, en *Workspace > API access*. Se guarda fuera del repositorio, en `~/.futprice/`, o donde indique `key_file` en un `local.toml`.
+
+El cupo gratuito es de 1.000 peticiones y cada sincronización gasta unas 25. Si algo falla a mitad de la descarga, se conservan los datos anteriores.
+
+> La descarga está probada contra un servidor local que imita la API, no todavía con el catálogo real de FC 27.
 
 ## Cómo funciona
 
 ```
-data/inbox/<temporada>/*.csv
+FUT Data (internet) o tus CSV
+   │  fetch.py      descarga el catálogo completo en data/inbox/<temporada>/
    │  collect.py    une los CSV; el dato más reciente de cada carta gana
-   │  clean.py      tipos, precios, codificación, nombres y versiones
+   │  clean.py      tipos, precios, fechas, nombres y versiones
    │  features.py   variables aprendidas de los datos de la temporada
-   │  train.py      por posición: ¿supera el primer corte de precio? → ¿y el segundo?
-   ▼  predict.py    probabilidades por carta
+   │  train.py      estima el precio y calcula la probabilidad de cada rango
+   ▼  predict.py    resultados para la interfaz
 app.py
 ```
 
-Cada posición tiene su modelo, porque lo que encarece a un central no es lo que encarece a un delantero. Dentro de cada una se encadenan dos clasificadores `ExtraTrees`, que dan la probabilidad de tres rangos: bajo, medio y alto. Una carta con varias posiciones promedia los modelos de todas ellas.
+Un modelo de *gradient boosting* estima el logaritmo del precio. Los errores que comete con jugadores que no ha visto dicen cuánto fiarse de cada estimación: de ahí salen el intervalo y la probabilidad de cada rango. Las fronteras entre rangos caen en los huecos naturales del mercado de cada temporada.
 
-Todo se ejecuta en local. El reentrenamiento es manual, con `sync.bat`, así que no hay servidor que mantener.
+Todo se ejecuta en local. El reentrenamiento es manual, así que no hay servidor que mantener.
 
-## Una temporada nueva
+## Otras temporadas y tus propios datos
 
-1. `.\sync.bat fc27` crea `seasons/fc27.toml` y la carpeta `data/inbox/fc27/`.
-2. Copia ahí uno o varios CSV con las cartas.
-3. Repite `.\sync.bat fc27`: importa, limpia y entrena.
-
-Para actualizar precios más adelante basta con otro CSV que traiga `Name`, `Release`, `Rating` y `Price`. Los ficheros se leen por orden alfabético, así que conviene nombrarlos por fecha (`2026-12-23.csv`).
+`.\sync.bat fcXX` crea `seasons/fcXX.toml` la primera vez. Con `source = "csv"` no descarga nada: usa los CSV que copies en `data/inbox/fcXX/`. Se leen por orden alfabético, así que conviene nombrarlos por fecha.
 
 | Columnas | |
 |---|---|
 | Obligatorias | `Name`, `Release` (edición de la carta), `Rating`, `Pos` |
 | Para entrenar | `Price` (vacío o 0 si no tiene precio de mercado) |
-| Opcionales | `Club`, `League`, `Nation`, `Foot`, `Height`, `Skills`, `WeakFoot`, `Playstyles`, atributos… (lista en `clean.py`, ejemplo en `data/inbox/demo/`) |
+| Opcionales | `AddedOn`, `Club`, `League`, `Nation`, `Height`, `Skills`, `Playstyles`, atributos… (lista en `clean.py`, ejemplo en `data/inbox/demo/`) |
 
 Lo que cambia cada año se resuelve así:
 
 | Cambio | Solución |
 |---|---|
-| Inflación del mercado | Los cortes de precio se calculan con los datos de la temporada, o se fijan en el `.toml` |
-| Clubes, ligas, naciones y estilos relevantes | Se aprenden de los datos; no hay listas escritas a mano |
+| Inflación del mercado | Las fronteras de precio se recalculan, o se fijan en el `.toml` |
+| Promociones, clubes, ligas y estilos nuevos | Se aprenden de los datos; no hay listas escritas a mano |
 | Atributos que aparecen o desaparecen | Se usan solo las columnas presentes |
-| Promociones nuevas | Una lista en el `.toml` |
-| Otros nombres de columna | Tabla de equivalencias en el `.toml` |
+| Más o menos detalle | `price_ranges` en el `.toml`, de 2 a 10 rangos |
 
 ## Resultados en EA FC 24
 
-2.818 cartas con precio, recogidas en junio de 2024. Cortes en 50.000 y 500.000 monedas.
+Examen final con 546 cartas de jugadores apartados desde el principio (2.818 cartas con precio en total, de junio de 2024):
 
-| | Modelo | Decir siempre el rango más frecuente |
+| | Versión 1.0 | Versión 1.1 |
 |---|---|---|
-| Acierto | **78,0 %** | 60,9 % |
-| Acierto equilibrado entre rangos | **63,2 %** | 33,3 % |
-| F1 macro | **0,66** | 0,25 |
+| Acierto con 3 rangos | 80,0 % | 81,7 % |
+| Acierto con 5 rangos | 58,8 % | **77,1 %** |
+| Acierto o rango de al lado, con 5 | 91,6 % | **98,7 %** |
+| Error mediano del precio | no lo estimaba | **22 %** |
 
-El punto débil son las cartas más caras: detecta 67 de las 187 que valen 500.000 o más, y casi todas las que falla las coloca en el rango medio. Son pocas, y su precio depende también de cosas que los atributos no recogen, como la popularidad o la oferta.
+Decir siempre el rango más frecuente acertaría el 47,1 % con cinco rangos. La mejora con 3 rangos no es estadísticamente concluyente; con 5, sí.
 
-**Por qué la validación agrupa por jugador.** Un jugador suele tener varias cartas parecidas. Si unas caen en entrenamiento y otras en prueba, el modelo reconoce al jugador en vez de valorar la carta. Con una división aleatoria, el F1 macro subiría de 0,66 a 0,72 sin que el modelo fuera mejor. Por lo mismo, la interfaz muestra para cada carta con precio la predicción de un modelo que no ha visto a ese jugador.
+El **[informe de mejoras (PDF)](docs/informe-mejoras.pdf)** explica qué aportó cada cambio, qué variables pesan más y dónde falla. Sus cifras se regeneran con `scripts/experimentos.py`.
 
-`python -m futprice compare <temporada>` repite la comparación entre `ExtraTrees`, `RandomForest` y regresión logística. En FC 24 quedan muy cerca; la logística detecta más cartas caras a cambio de algo de acierto global.
+**Por qué la validación agrupa por jugador.** Un jugador suele tener varias cartas parecidas. Si unas caen en entrenamiento y otras en prueba, el modelo reconoce al jugador en vez de valorar la carta. Por lo mismo, la interfaz muestra para cada carta con precio la predicción de un modelo que no ha visto a ese jugador.
 
 ## Qué ha cambiado respecto al TFM
 
@@ -91,7 +102,7 @@ El punto débil son las cartas más caras: detecta 67 de las 187 que valen 500.0
 
 ## Datos
 
-El repositorio **no incluye datos reales ni modelos entrenados con ellos**. Tampoco un scraper: las webs de precios que revisé lo bloquean o lo prohíben en sus condiciones de uso. El punto de entrada es un CSV, y conseguirlo respetando las condiciones de la fuente queda en manos de quien lo use.
+El repositorio **no incluye datos reales ni modelos entrenados con ellos**. Cada usuario descarga los suyos con su propia clave. Tampoco hay un scraper: las webs de precios que revisé lo bloquean o lo prohíben en sus condiciones de uso.
 
 ## Desarrollo
 

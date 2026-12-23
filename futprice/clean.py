@@ -14,7 +14,7 @@ DETAIL_STATS = [
     "StandTackle", "SlideTackle", "Jumping", "Stamina", "Strength", "Aggression",
 ]  # fmt: skip
 NUMERIC = ["Rating", "Skills", "WeakFoot", "Height", *FACE_STATS, *DETAIL_STATS]
-CATEGORICAL = ["Club", "League", "Nation", "Foot", "BodyType", "Accelerate"]
+CATEGORICAL = ["Group", "Club", "League", "Nation", "Foot", "BodyType", "Accelerate"]
 WORK_RATES = ["AttWR", "DefWR"]  # EA los retiró en FC 25: son opcionales, como todo lo que no es esencial
 LISTS = ["Pos", "Playstyles", "PlaystylesPlus"]
 
@@ -59,6 +59,16 @@ def parse_list(value: object) -> list[str]:
     return list(dict.fromkeys(x for x in items if x))
 
 
+def parse_date(value: object) -> object:
+    """Acepta 2026-12-23 y el formato del TFM ("June6_202408:00")."""
+    if pd.isna(value):
+        return None
+    if match := re.match(r"([A-Za-z]+)(\d{1,2})_(\d{4})", str(value)):
+        value = " ".join(match.groups())
+    date = pd.to_datetime(str(value), errors="coerce", utc=True)
+    return None if pd.isna(date) else date.strftime("%Y-%m-%d")
+
+
 def fix_release(release: str, club: str, fixes: dict[str, str]) -> str:
     """Busca primero "versión|club" y después "versión"."""
     table = {tuple(text_key(p) for p in k.split("|")): v for k, v in fixes.items()}
@@ -72,7 +82,9 @@ def clean(raw: pd.DataFrame, season: Season) -> pd.DataFrame:
     df = raw.copy()
 
     for col in {"Name", "Release", *CATEGORICAL} & set(df.columns):
-        df[col] = df[col].map(lambda v: split_words(fix_encoding(v)), na_action="ignore")
+        df[col] = df[col].map(fix_encoding, na_action="ignore")
+        if season.glued_words:
+            df[col] = df[col].map(split_words, na_action="ignore")
     if "Club" in df:
         df["Club"] = df["Club"].replace({"Heroe": "Heroes", "Icon": "Icons"})
         fixes = {text_key(k): v for k, v in season.club_fixes.items()}
@@ -85,6 +97,8 @@ def clean(raw: pd.DataFrame, season: Season) -> pd.DataFrame:
     df["Price"] = df["Price"].map(parse_price) if "Price" in df else float("nan")
     for col in set(NUMERIC) & set(df.columns):
         df[col] = pd.to_numeric(df[col].str.replace(r"\s*cm$", "", regex=True), errors="coerce")
+    if "AddedOn" in df:
+        df["AddedOn"] = df["AddedOn"].map(parse_date)
     for col in set(LISTS) & set(df.columns):
         df[col] = df[col].map(parse_list)
     df["Pos"] = df["Pos"].map(lambda items: [p for p in map(str.upper, items) if p in POSITIONS])
@@ -94,7 +108,8 @@ def clean(raw: pd.DataFrame, season: Season) -> pd.DataFrame:
     valid = df["Rating"].notna() & df["Pos"].str.len().gt(0)
     if (~valid).any():
         print(f"  aviso: {(~valid).sum()} cartas sin valoración o posición reconocible; se descartan")
-    known = ["CardId", "Name", "Release", "Price", *NUMERIC, *CATEGORICAL, *WORK_RATES, *LISTS]
+    ids = ["CardId", "PlayerId", "Name", "Release", "AddedOn", "Price", "PriceAt"]
+    known = [*ids, *NUMERIC, *CATEGORICAL, *WORK_RATES, *LISTS]
     return df.loc[valid, [c for c in known if c in df]].reset_index(drop=True)
 
 
@@ -109,7 +124,7 @@ def save_cards(df: pd.DataFrame, season: Season) -> None:
 def load_cards(season: Season) -> pd.DataFrame:
     if not season.cards_file.exists():
         raise SeasonError(f"{season.name} no está sincronizada: ejecuta sync.bat {season.id}")
-    df = pd.read_csv(season.cards_file, dtype={"CardId": str, "Name": str})
+    df = pd.read_csv(season.cards_file, dtype={"CardId": str, "PlayerId": str, "Name": str})
     for col in set(LISTS) & set(df.columns):
         df[col] = df[col].map(parse_list)
     return df

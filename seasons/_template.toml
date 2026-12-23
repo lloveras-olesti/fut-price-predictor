@@ -1,26 +1,21 @@
 # Plantilla de temporada. `sync.bat fcXX` la copia a seasons/fcXX.toml la primera vez.
-# Todo tiene un valor por defecto razonable: solo hay que tocar lo que cambie en el juego.
+# Todo tiene un valor por defecto razonable: normalmente no hay que tocar nada.
 
 name = "{name}"
 
-# Fronteras entre los tres rangos de precio, en monedas. "auto" las calcula con los datos,
-# dejando en cada rango una proporción de cartas parecida a la del proyecto original.
-price_cuts = "auto"
+# De dónde salen las cartas:
+#   "fut-data"  se descargan de internet en cada sincronización (necesita una clave gratuita)
+#   "csv"       solo se usan los CSV que copies en data/inbox/<temporada>/
+source = "fut-data"
 
-# Una posición con menos cartas con precio que estas no se entrena.
-min_cards = 80
+# Cuántos rangos de precio distinguir. Las fronteras se calculan con los precios de la temporada.
+# También se pueden fijar a mano, en monedas: price_ranges = [5000, 30000, 100000, 500000]
+price_ranges = 5
 
-# Un estilo de juego que aparezca en menos cartas que estas cuenta como "poco frecuente".
-playstyle_min = 20
-
-# Versiones especiales que dan química extra (cambian cada año). Iconos y héroes se detectan solos.
-chemistry_boost = []
-
-# Nombres de columna de tu CSV que no coincidan con los del proyecto:  "En tu CSV" = "EnElProyecto"
+# Nombres de columna de tus CSV que no coincidan con los del proyecto:  "En tu CSV" = "EnElProyecto"
 [columns]
 
-# Versiones que la fuente etiqueta mal:  "Nombre en la fuente" = "Nombre correcto"
+# Versiones y clubes que la fuente escriba mal:  "Nombre en la fuente" = "Nombre correcto"
 [release_fixes]
 
-# Clubes mal escritos en la fuente:  "Nombre en la fuente" = "Nombre correcto"
 [club_fixes]

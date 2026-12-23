@@ -5,6 +5,10 @@
 !/data/inbox/demo/
 /models/
 
+# Ajustes de este equipo (dónde está la clave de la API)
+/local.toml
+*.key
+
 .venv/
 __pycache__/
 *.pyc

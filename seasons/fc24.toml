@@ -1,16 +1,13 @@
 # EA FC 24: la temporada del TFM original.
 name = "EA FC 24"
-price_cuts = [50000, 500000]
-min_cards = 80
-playstyle_min = 20
-chemistry_boost = [
-    "Radioactive", "Versus-Fire", "Versus-Ice", "Winter Wildcard",
-    "UEFA Euro PTG", "UEFA Euro Make Your Mark", "Copa America PTG", "Copa America Make Your Mark",
-]
+source = "csv"
+price_ranges = 5
+glued_words = true  # el scraper del TFM perdió los espacios de los nombres
 
 [columns]
 HeaddingAcc = "HeadingAcc"
 Dribbling1 = "DribblingStat"
+Date = "AddedOn"
 
 # La fuente etiquetaba tres promociones distintas como "Non-Inform"; el club las distingue.
 [release_fixes]

@@ -1,0 +1,4 @@
+# EA FC 27: las cartas se descargan de FUT Data en cada sincronización.
+name = "EA FC 27"
+source = "fut-data"
+price_ranges = 5

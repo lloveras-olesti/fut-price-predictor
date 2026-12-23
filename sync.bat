@@ -1,5 +1,5 @@
 @echo off
-rem Sincroniza una temporada: importa los CSV de data\inbox\<temporada>, limpia y reentrena.
+rem Sincroniza una temporada: descarga las cartas y precios actuales, limpia y reentrena.
 rem Uso: sync.bat fc27   (sin argumento, la pregunta)
 setlocal
 cd /d "%~dp0"
