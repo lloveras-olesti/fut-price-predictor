@@ -27,7 +27,8 @@ class Season:
     id: str
     name: str
     source: str = "csv"
-    max_requests: int = 0  # 0: las que haga falta
+    max_requests: int = 1
+    min_rating: int = 80
     price_ranges: int | list[int] = 5
     glued_words: bool = False
     columns: dict[str, str] = field(default_factory=dict)
@@ -74,8 +75,8 @@ def load_season(season_id: str, root: Path = ROOT) -> Season:
         raise SeasonError(f"{path.name}: opción desconocida o sin nombre ({e})") from e
     if season.source not in SOURCES:
         raise SeasonError(f"{path.name}: source debe ser una de {SOURCES}")
-    if not isinstance(season.max_requests, int) or season.max_requests < 0:
-        raise SeasonError(f"{path.name}: max_requests debe ser un número entero (0 = sin tope)")
+    if not isinstance(season.max_requests, int) or season.max_requests < 1:
+        raise SeasonError(f"{path.name}: max_requests debe ser un número entero, 1 o más")
     ranges = season.price_ranges
     if isinstance(ranges, list):
         valid = bool(ranges) and ranges[0] > 0 and all(a < b for a, b in zip(ranges, ranges[1:], strict=False))

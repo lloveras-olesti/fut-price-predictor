@@ -31,18 +31,19 @@ La interfaz tiene tres pestañas:
 .\sync.bat fc27
 ```
 
-Descarga cartas con su precio actual, limpia los datos y reentrena. Repítelo cuando quieras actualizar.
+Descarga las cartas en venta de valoración 80 o más con su precio, limpia los datos y reentrena. Repítelo cuando quieras actualizar.
 
 La fuente es [FUT Data](https://datafluxor.com/fut-data), un servicio independiente con una API pensada para programas (EA no ofrece ninguna API pública de precios). La primera vez pide una clave, que se crea gratis en su web, en *Workspace > API access*. Se guarda fuera del repositorio, en `~/.futprice/`, o donde indique `key_file` en un `local.toml`.
 
-El cupo gratuito es de 1.000 peticiones. `max_requests`, en `seasons/fc27.toml`, decide cuántas gasta cada sincronización:
+El cupo gratuito es de 1.000 peticiones y cada una trae como mucho 1.000 cartas, así que el proceso está pensado para gastar lo mínimo:
 
-- `1`, el valor actual: las 1.000 cartas de mayor valoración.
-- `0`: el catálogo completo, unas 22 peticiones. Es lo que da mejores predicciones.
+| Orden | Peticiones | Qué hace |
+|---|---|---|
+| `.\sync.bat fc27 --full` | 3 | Descarga el catálogo (unas 2.600 cartas) o renueva todos los precios |
+| `.\sync.bat fc27` | 1 | Renueva los 1.000 precios más atrasados y recoge cartas nuevas |
+| `.\sync.bat fc27 --offline` | 0 | Reentrena con lo ya descargado |
 
-`.\sync.bat fc27 --offline` reentrena con la última descarga sin gastar ninguna. Si algo falla a mitad de la descarga, se conservan los datos anteriores.
-
-> Con la API real se ha probado una sincronización de una petición. La descarga de varias páginas está probada con un servidor local que la imita.
+Todo queda guardado en el equipo: una descarga interrumpida continúa donde se quedó y nada se paga dos veces. `max_requests` y `min_rating` se cambian en `seasons/fc27.toml`.
 
 ## Cómo funciona
 
@@ -93,13 +94,18 @@ Examen final de la versión 1.1 frente a la original, con 546 cartas de jugadore
 
 Decir siempre el rango más frecuente acertaría el 47,1 % con cinco rangos. La mejora con 3 rangos no es estadísticamente concluyente; con 5, sí.
 
-### Versión 1.2: el nombre del jugador
+### Versión 1.2: mercado actual de EA FC 27
 
-El modelo tiene en cuenta lo que cuestan las otras cartas del mismo jugador. En cartas apartadas, eso baja un 9 % el error medio de precio cuando las hay, tanto en FC 24 como en FC 27. También se probó a penalizar el ritmo bajo por posición, a reforzar los estilos+ y a quitar las cartas de retos: no cambian el resultado.
+Con las 2.581 cartas en venta de valoración 80 o más (23 de diciembre de 2026) y 5 rangos:
 
-### EA FC 27
+| | EA FC 27 | EA FC 24 |
+|---|---|---|
+| Acierta el rango | **82 %** | 77 % |
+| Acierta o queda al lado | **99 %** | 99 % |
+| Error mediano del precio | **16 %** | 21 % |
+| Decir siempre el rango más frecuente | 35 % | 45 % |
 
-Con las 974 cartas más valoradas que tienen mercado (diciembre de 2026) acierta el 64 % con 5 rangos. Son las más difíciles: con la misma selección de FC 24 acierta el 53 %, y con el mismo número de cartas al azar, el 72 %.
+Esta versión tiene en cuenta lo que cuestan las otras cartas del mismo jugador, que baja algo el error en ambas temporadas. También se midieron, y se descartaron, estas ideas: penalizar el ritmo bajo por posición, reforzar los estilos+, quitar las cartas de retos, no entrenar con las de la última semana y usar otros algoritmos.
 
 El **[informe de mejoras (PDF)](docs/informe-mejoras.pdf)** explica qué aportó cada cambio, qué variables pesan más y dónde falla. Sus cifras se regeneran con `scripts/experimentos.py`.
 

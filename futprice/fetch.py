@@ -1,8 +1,9 @@
-"""Fase 0 · Descarga: trae de internet todas las cartas de la temporada, con su precio actual.
+"""Fase 0 · Descarga: mantiene una base local con las cartas de la temporada y su precio.
 
 Usa la API de FUT Data (https://datafluxor.com/fut-data), un servicio con acceso previsto para programas. No es
-de EA, que no ofrece ninguna API pública de precios. Una sincronización completa gasta una petición por cada
-1.000 cartas (unas 25 en FC 27); el cupo gratuito es de 1.000 peticiones.
+de EA, que no ofrece ninguna API pública de precios. Cada petición trae como mucho 1.000 cartas y el cupo gratuito es
+de 1.000 peticiones. Por eso el catálogo se descarga una sola vez y después cada sincronización gasta una petición
+en renovar los precios más atrasados.
 """
 
 import getpass
@@ -15,6 +16,7 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -24,6 +26,7 @@ from futprice.config import Season, SeasonError, text_key
 URL = "https://datafluxor.com/api/v1/fut/cards"
 SIGNUP = "https://datafluxor.com/fut-data"
 PAGE = 1000
+BAND = 950  # deja sitio en la página para cartas nuevas
 PAUSE = 2.1  # el acceso gratuito admite 30 peticiones por minuto
 MAX_WAIT = 120
 FILE_NAME = "fut-data.csv"
@@ -135,8 +138,6 @@ def request(params: dict, key: str, url: str = URL) -> dict:
                 raise KeyRejected(f"FUT Data no acepta la clave: {reason}") from e
             if e.code in (402, 403):
                 raise SeasonError(f"FUT Data: tu cupo o tu plan no permite la petición ({reason})") from e
-            if e.code == 409:
-                raise SnapshotExpired from e
             raise SeasonError(f"FUT Data respondió {e.code}: {reason}") from e
         except (TimeoutError, ValueError, KeyError) as e:  # ya se ha gastado la petición: no se repite sola
             raise SeasonError(f"FUT Data no ha dado una respuesta completa: {e}") from e
@@ -147,39 +148,99 @@ def request(params: dict, key: str, url: str = URL) -> dict:
     raise SeasonError("FUT Data sigue ocupado; inténtalo más tarde")
 
 
-class SnapshotExpired(Exception):
-    """El catálogo cambió a mitad de la descarga y hay que empezar de nuevo."""
+def _replace(path: Path, content: bytes) -> None:
+    """Sustituye el fichero de una vez: si algo falla, el anterior queda intacto."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_bytes(content)
+    temporary.replace(path)
 
 
-def download(key: str, max_requests: int = 0, url: str = URL, pause: float = PAUSE) -> list[dict]:
-    """Páginas de una misma foto del catálogo, de más a menos valoración y sin cartas repetidas.
+class Store:
+    """Base de datos local con la última respuesta de la API sobre cada carta.
 
-    Con un tope de peticiones pide solo cartas con precio, que son las que sirven para entrenar.
+    Se guarda tras cada petición: una descarga interrumpida continúa donde se quedó y nada se paga dos veces.
     """
-    cards: dict[int, dict] = {}
-    params = {"limit": PAGE, "details": 1, "sort": "rating_desc", "offset": 0}
-    if max_requests:
-        params["priced"] = 1
+
+    def __init__(self, path: Path):
+        self.path, self.complete, self.cards = path, False, {}
+        if path.exists():
+            saved = json.loads(gzip.decompress(path.read_bytes()))
+            self.complete, self.cards = saved["complete"], saved["cards"]
+
+    def merge(self, cards: list[dict]) -> int:
+        """Incorpora las cartas y devuelve cuántas eran nuevas."""
+        now, before = datetime.now(UTC).isoformat(timespec="seconds"), len(self.cards)
+        self.cards |= {str(c["card_id"]): c | {"seen": now} for c in cards}
+        return len(self.cards) - before
+
+    def save(self) -> None:
+        content = json.dumps({"complete": self.complete, "cards": self.cards})
+        _replace(self.path, gzip.compress(content.encode()))
+
+
+def price_bands(store: Store) -> list[dict]:
+    """Parte el mercado en franjas de precio que caben en una petición, de la más atrasada a la más reciente."""
+    priced = [(p, c["seen"]) for c in store.cards.values() if (p := market_price(c))]
+    priced.sort(reverse=True)
+    bands, start = [], 0
+    while start < len(priced):
+        end = min(start + BAND, len(priced))
+        while end < len(priced) and priced[end][0] == priced[end - 1][0]:
+            end += 1  # un mismo precio no se reparte entre dos franjas
+        seen = sorted(s for _, s in priced[start:end])
+        lowest = priced[end - 1][0] if end < len(priced) else 0  # la última franja recoge también las que bajen
+        band = {"min_price": lowest, "seen": seen[len(seen) // 2], "size": end - start}
+        if start:
+            band["max_price"] = priced[start - 1][0] - 1
+        bands.append(band)
+        start = end
+    return sorted(bands, key=lambda b: b["seen"])  # orden estable: a igualdad, primero las caras
+
+
+def update(store: Store, season: Season, key: str, max_requests: int, url: str = URL, pause: float = PAUSE) -> None:
+    """Primero completa el catálogo; después renueva precios, franja a franja. Una petición por página o franja."""
+    common = {"limit": PAGE, "details": 1, "priced": 1, "min_rating": season.min_rating}
     done = 0
-    while True:
-        data = request(params, key, url)
+
+    def ask(params: dict) -> dict:
+        nonlocal done
+        if done:
+            time.sleep(pause)
         done += 1
-        page = data.get("cards") or []
-        cards |= {c["card_id"]: c for c in page}
-        total = data.get("total", 0)
-        params["offset"] += len(page)
-        print(f"  {min(params['offset'], total)} de {total} cartas", flush=True)
-        if not page or params["offset"] >= total:
-            break
-        if done == max_requests:
-            print(f"  tope de {max_requests} peticiones: quedan {total - params['offset']} cartas sin descargar")
-            return list(cards.values())
-        if data.get("snapshot"):
-            params["snapshot"] = data["snapshot"]
-        time.sleep(pause)
-    if len(cards) < total * 0.99:
-        raise SeasonError(f"Descarga incompleta: {len(cards)} de {total} cartas. No se ha cambiado nada")
-    return list(cards.values())
+        data = request(common | params, key, url)
+        cards = data.get("cards") or []
+        if games := {c.get("game") for c in cards} - {season.id}:
+            raise SeasonError(
+                f"FUT Data sirve {sorted(map(str, games))}, no {season.id}. "
+                f'Si ya no cubre esta temporada, pon source = "csv" en seasons/{season.id}.toml'
+            )
+        return data
+
+    while not store.complete and (not max_requests or done < max_requests):
+        offset = len(store.cards)
+        data = ask({"sort": "rating_desc", "offset": offset})
+        cards, total = data.get("cards") or [], data.get("total", 0)
+        new = store.merge(cards)
+        store.complete = not new or offset + len(cards) >= total  # sin cartas nuevas no hay nada más que pagar
+        store.save()
+        print(f"  petición {done}: {len(store.cards)} de {total} cartas", flush=True)
+    if not store.complete:
+        print("  catálogo a medias: repite la sincronización, o usa --full para completarlo de una vez")
+        return
+    if done:
+        return
+
+    bands = price_bands(store)
+    chosen = bands[: max_requests or None]
+    for band in chosen:
+        limits = {k: v for k, v in band.items() if k in ("min_price", "max_price")}
+        cards = ask({"sort": "price_desc", "offset": 0} | limits).get("cards") or []
+        new = store.merge(cards)
+        store.save()
+        print(f"  petición {done}: {len(cards)} precios renovados desde {band['min_price']} monedas, {new} nuevas")
+    if len(chosen) < len(bands):
+        print(f"  {len(bands) - len(chosen)} franjas de precio esperan su turno; --full las renueva todas")
 
 
 def _pick(stats: dict | None, names: dict[str, list[str]]) -> dict[str, object]:
@@ -246,43 +307,20 @@ def _replace(path: Path, content: bytes) -> None:
     temporary.replace(path)
 
 
-def fetch(season: Season, offline: bool = False) -> pd.DataFrame:
-    """Deja en la bandeja de la temporada un CSV con las cartas de FUT Data.
-
-    La respuesta original se guarda aparte: con `offline` se vuelve a convertir sin gastar peticiones.
-    """
-    if offline:
-        if not season.raw_file.exists():
-            raise SeasonError(f"No hay ninguna descarga guardada de {season.name}: sincroniza antes sin --offline")
-        cards = json.loads(gzip.decompress(season.raw_file.read_bytes()))
-    else:
-        cards = _download_season(season)
-        _replace(season.raw_file, gzip.compress(json.dumps(cards).encode()))
-    df = pd.DataFrame([to_row(c) for c in cards if not c.get("replaced") and not c.get("removed")])
-    print(f"  {len(df)} cartas, {df['Price'].notna().sum()} con precio actual")
+def fetch(season: Season, offline: bool = False, full: bool = False) -> pd.DataFrame:
+    """Actualiza la base local y deja en la bandeja de la temporada un CSV con sus cartas."""
+    store = Store(season.raw_file)
+    if offline and not store.cards:
+        raise SeasonError(f"No hay ninguna descarga guardada de {season.name}: sincroniza antes sin --offline")
+    if not offline:
+        try:
+            update(store, season, get_key(season.root), 0 if full else season.max_requests)
+        except KeyRejected as e:
+            raise SeasonError(f"{e}\nPara poner otra, borra {key_file(season.root)} y repite la sincronización") from e
+    df = pd.DataFrame([to_row(c) for c in store.cards.values() if not c.get("replaced") and not c.get("removed")])
+    print(f"  {len(df)} cartas, {df['Price'].notna().sum()} en el mercado")
     empty = [c for c in [*FACE_KEYS, *DETAIL_KEYS, "Playstyles"] if df[c].isna().all()]
     if empty:
         print(f"  aviso: la fuente no trae {', '.join(empty)}")
     _replace(season.inbox / FILE_NAME, df.to_csv(index=False).encode())
     return df
-
-
-def _download_season(season: Season) -> list[dict]:
-    key = get_key(season.root)
-    try:
-        cards = download(key, season.max_requests)
-    except SnapshotExpired:
-        print("  el catálogo cambió durante la descarga; empiezo de nuevo")
-        try:
-            cards = download(key, season.max_requests)
-        except SnapshotExpired as e:
-            raise SeasonError("El catálogo está cambiando; inténtalo en unos minutos") from e
-    except KeyRejected as e:
-        raise SeasonError(f"{e}\nPara poner otra, borra {key_file(season.root)} y repite la sincronización") from e
-    games = {c.get("game") for c in cards}
-    if games != {season.id}:
-        raise SeasonError(
-            f"FUT Data sirve {sorted(map(str, games))}, no {season.id}. "
-            f'Si ya no cubre esta temporada, pon source = "csv" en seasons/{season.id}.toml'
-        )
-    return cards

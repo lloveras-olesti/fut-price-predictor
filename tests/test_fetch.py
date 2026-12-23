@@ -42,9 +42,12 @@ def api(monkeypatch):
             elif self.headers.get("X-API-Key") != KEY:
                 status, headers, body = 401, {}, {"success": False, "error": "bad key"}
             else:
+                price = lambda c: (c["price"] or {}).get("lowest", 0)  # noqa: E731
+                low, high = int(q.get("min_price", 0)), int(q.get("max_price", 10**9))
+                found = [c for c in server.cards if low <= price(c) <= high]
+                found.sort(key=price if q["sort"] == "price_desc" else lambda c: c["rating"], reverse=True)
                 start = int(q["offset"])
-                page = server.cards[start : start + server.page]
-                data = {"cards": page, "total": len(server.cards), "snapshot": "a" * 32}
+                data = {"cards": found[start : start + server.page], "total": len(found)}
                 status, headers, body = 200, {}, {"success": True, "data": data}
             self.send_response(status)
             for k, v in headers.items():
@@ -60,8 +63,8 @@ def api(monkeypatch):
     server.cards = [card(i) for i in range(5)]
     server.url = f"http://127.0.0.1:{server.server_port}/cards"
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    original = f.download
-    monkeypatch.setattr(f, "download", lambda key, top=0: original(key, top, server.url, pause=0))
+    original = f.update
+    monkeypatch.setattr(f, "update", lambda *args: original(*args, url=server.url, pause=0))
     monkeypatch.setenv("DATAFLUXOR_API_KEY", KEY)
     yield server
     server.shutdown()
@@ -73,26 +76,53 @@ def season(tmp_path):
 
 
 def test_downloads_every_page_and_maps_fields(api, season):
-    f.fetch(season)
+    f.fetch(season, full=True)
     assert [q["offset"] for q, _ in api.seen] == ["0", "2", "4"]
-    assert "snapshot" not in api.seen[0][0] and api.seen[1][0]["snapshot"] == "a" * 32
-    cards = clean(collect(season), season)
+    assert all(q["min_rating"] == "80" and q["priced"] == "1" for q, _ in api.seen)
+    cards = clean(collect(season), season).set_index("PlayerId")
     assert len(cards) == 5
-    row = cards.iloc[0]
+    row = cards.loc["50"]
     assert (row["Price"], row["Foot"], row["Club"], row["AddedOn"]) == (1000, "Left", "RSC", "2026-09-26")
     assert (row["Pace"], row["SprintSpeed"], row["FKAcc"], row["Accelerate"]) == (90, 91, 66, "Explosive")
     assert row["Playstyles"] == ["rapid", "id2"]
-    assert row["PlayerId"] == "50"
 
 
-def test_request_cap_and_offline_reuse(api, season):
-    season.max_requests = 2
-    f.fetch(season)
-    assert len(api.seen) == 2 and all(q["priced"] == "1" for q, _ in api.seen)
-    assert len(collect(season)) == 4
-    (season.inbox / f.FILE_NAME).unlink()
+def test_the_catalogue_is_downloaded_once_even_in_pieces(api, season):
+    for expected in (2, 4, 5):  # una petición por sincronización, sin repetir páginas
+        f.fetch(season)
+        assert len(collect(season)) == expected
+    assert [q["offset"] for q, _ in api.seen] == ["0", "2", "4"]
     f.fetch(season, offline=True)
-    assert len(api.seen) == 2 and len(collect(season)) == 4
+    assert len(api.seen) == 3
+
+
+def test_one_request_renews_the_oldest_prices(api, season, monkeypatch):
+    monkeypatch.setattr(f, "BAND", 2)
+    f.fetch(season, full=True)
+    api.seen.clear()
+    clock = iter(range(10, 60))
+
+    class Clock(f.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2030, 1, 1, 0, next(clock), tzinfo=tz)
+
+    monkeypatch.setattr(f, "datetime", Clock)
+    for c in api.cards:
+        c["price"]["lowest"] += 100
+    asked = []
+    for _ in range(3):  # cinco cartas en franjas de dos: tres sincronizaciones de una petición
+        f.fetch(season)
+        asked.append(int(api.seen[-1][0]["min_price"]))
+    assert len(api.seen) == 3 and asked == sorted(asked, reverse=True)
+    prices = clean(collect(season), season)["Price"]
+    assert sorted(prices)[1:] == [2100, 3100, 4100, 5100]
+
+
+def test_stops_paying_when_nothing_new_arrives(api, season):
+    api.script = [(200, {}, {"success": True, "data": {"cards": [card(0)], "total": 9}}) for _ in range(5)]
+    f.fetch(season, full=True)
+    assert len(api.seen) == 2
 
 
 def test_a_broken_answer_is_not_paid_twice(api, season):
@@ -108,15 +138,15 @@ def test_stale_or_missing_prices_and_replaced_cards(api, season):
     sold = {"console": {"listings": [1000], "range_min": 700, "range_max": 9000}}
     api.cards = [card(0, prices=sold), card(1, price=None), card(2, price=stale), card(3, replaced=True)]
     api.cards.append(card(4, prices=unsold))
-    f.fetch(season)
+    f.fetch(season, full=True)
     cards = clean(collect(season), season)
     assert len(cards) == 4 and cards["Price"].notna().sum() == 1
 
 
-def test_waits_when_asked_and_restarts_if_the_catalogue_moves(api, season):
-    api.script = [(429, {"Retry-After": "0.01"}, {}), (409, {}, {"error": "snapshot expired"})]
+def test_waits_when_asked(api, season):
+    api.script = [(429, {"Retry-After": "0.01"}, {})]
     f.fetch(season)
-    assert len(collect(season)) == 5
+    assert len(collect(season)) == 2
 
 
 FAILURES = [(401, "Para poner otra, borra"), (402, "cupo"), (302, "respondió 302")]

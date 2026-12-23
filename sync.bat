@@ -1,7 +1,8 @@
 @echo off
 rem Sincroniza una temporada: descarga las cartas y precios actuales, limpia y reentrena.
 rem Uso: sync.bat fc27             (sin argumento, la pregunta)
-rem      sync.bat fc27 --offline   (reentrena con la ultima descarga, sin gastar peticiones)
+rem      sync.bat fc27 --offline   (reentrena con la base local, sin gastar peticiones)
+rem      sync.bat fc27 --full      (descarga o renueva todas las cartas)
 setlocal
 cd /d "%~dp0"
 set "SEASON=%~1"

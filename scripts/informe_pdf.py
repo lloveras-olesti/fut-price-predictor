@@ -17,7 +17,9 @@ M = json.loads((ROOT / "models/fc24/metrics.json").read_text(encoding="utf-8"))
 X = E["exam"]
 E27 = json.loads((ROOT / "docs/experimentos_fc27.json").read_text(encoding="utf-8"))
 HYPOTHESES = [json.loads((ROOT / f"docs/hipotesis_{s}.json").read_text(encoding="utf-8")) for s in ("fc24", "fc27")]
-CONTROL = json.loads((ROOT / "docs/control_muestra.json").read_text(encoding="utf-8"))
+METHODS = [json.loads((ROOT / f"docs/metodos_{s}.json").read_text(encoding="utf-8")) for s in ("fc24", "fc27")]
+M27 = json.loads((ROOT / "models/fc27/metrics.json").read_text(encoding="utf-8"))
+
 
 
 def pct(v: float, digits: int = 1) -> str:
@@ -49,6 +51,10 @@ def table(head: list[str], rows: list[list[str]], strong: int | None = None) -> 
         for i, r in enumerate(rows)
     )
     return f"<table><thead><tr>{h}</tr></thead><tbody>{body}</tbody></table>"
+
+
+def signed(value: float, digits: int = 1) -> str:
+    return f"{value * 100:+.{digits}f}".replace(".", ",").replace("-", "−")
 
 
 def main() -> None:
@@ -96,10 +102,6 @@ def main() -> None:
         [[k, pct(v["median_error"], 0), pct(v["ranges"]["5"]["accuracy"])] for k, v in E["algorithms"].items()],
         strong=len(E["algorithms"]) - 1,
     )
-    curve = table(
-        ["Cartas de entrenamiento", "Error mediano de precio", "Acierto con 5 rangos"],
-        [[format_price(p["cards"]), pct(p["median_error"], 0), pct(p["accuracy_5"])] for p in E["learning_curve"]],
-    )
     labels = band_labels(M["cuts"])
     confusion = table(
         ["Real ↓ · Previsto →", *labels], [[label, *map(str, row)] for label, row in zip(labels, M["confusion"], strict=True)]
@@ -115,13 +117,39 @@ def main() -> None:
     )  # fmt: skip
     x27 = E27["exam"]
     low27, high27 = (round(v * 100) for v in x27["ci95_gain_same_5"])
-    control = table(
-        ["Muestra", "Cartas", "Valoración mínima", "Error mediano de precio", "Acierto con 5 rangos"],
+    seasons = table(
+        ["Validación cruzada, versión 1.2", "Cartas", "Acierta", "Acierta o queda al lado", "Error mediano de precio"],
         [
-            [k, format_price(v["cards"]), str(v["min_rating"]), pct(v["median_error"], 0), pct(v["accuracy"])]
-            for k, v in CONTROL.items()
+            [name, format_price(m["cards"]), pct(m["accuracy"]), pct(m["within_one"]), error]
+            for season, metrics in (("FC 27", M27), ("FC 24", M))
+            for name, m, error in (
+                (season, metrics["overall"] | {"cards": metrics["cards_with_price"]}, pct(metrics["median_error"], 0)),
+                ("— jugadores con otras cartas", metrics["by_player"]["known"], ""),
+                ("— única carta del jugador", metrics["by_player"]["new"], ""),
+            )
         ],
         strong=0,
+    )
+    recent = table(
+        ["Error medio de precio al excluirlas", "En las demás cartas", "En las de la última semana"],
+        [
+            [m["season"], *(
+                f"{signed(part['Sin las de 7 días']['mae'] / part['Versión 1.2']['mae'] - 1)} %"
+                for part in (m["cv"]["más de una semana"], m["cv"]["última semana"])
+            )]
+            for m in METHODS[::-1]
+        ],
+    )
+    contest = table(
+        ["Error medio de precio frente a la versión 1.2", "FC 24", "FC 27"],
+        [
+            [name, *(f"{signed(m['cv']['todas'][name]['mae'] / m['cv']['todas']['Versión 1.2']['mae'] - 1)} %" for m in METHODS)]
+            for name in ("Árboles más grandes", "Más árboles y más lentos", "Mezcla de los dos", "ExtraTrees")
+        ]
+        + [["Árboles más grandes, en el examen final", *(
+            f"{signed(m['exam']['todas']['Árboles más grandes']['mae'] / m['exam']['todas']['Versión 1.2']['mae'] - 1)} %"
+            for m in METHODS
+        )]],
     )
     curve27 = table(
         ["Cartas de entrenamiento, FC 27", "Error mediano de precio", "Acierto con 5 rangos"],
@@ -171,48 +199,47 @@ th {{ text-align: left; font-weight: 600; border-bottom: 1.5px solid {INK}; padd
 td {{ border-bottom: 1px solid #e2e2e2; padding: 1.5mm 2mm 1.5mm 0; vertical-align: top }} .strong td {{ font-weight: 600 }}
 </style><body>
 <h1>Predictor de precios de Ultimate Team: mejoras y resultados</h1>
-<p class="sub">Informe de resultados. Salvo en el apartado de FC 27, son cifras de las {format_price(E["cards"])} cartas con precio de EA FC 24, de junio de 2024.</p>
+<p class="sub">Informe de resultados. {format_price(M27["cards_with_price"])} cartas de EA FC 27 (23 de diciembre de 2026) y {format_price(M["cards_with_price"])} de EA FC 24 (junio de 2024), todas con precio.</p>
 <div class="tiles">
 <div><b>5 rangos</b><span>de precio, en lugar de 3</span></div>
-<div><b>{pct(new5["accuracy"])}</b><span>acierta el rango la versión 1.1; la 1.0, el {pct(old3["accuracy"])} con 3</span></div>
-<div><b>{pct(new5["within_one"])}</b><span>acierta o se queda en el rango de al lado</span></div>
+<div><b>{pct(M27["overall"]["accuracy"], 0)}</b><span>acierta el rango en FC 27; en FC 24, el {pct(M["overall"]["accuracy"], 0)}</span></div>
+<div><b>{pct(M27["overall"]["within_one"], 0)}</b><span>acierta en FC 27, o se queda en el rango de al lado</span></div>
 </div>
-<p>El modelo distingue cinco rangos desde la versión 1.1, y acierta {(old3["accuracy"] - new5["accuracy"]) * 100:.0f} puntos menos que antes con tres. A igualdad de rangos la mejora es clara:
-adaptado a esos mismos cinco, el modelo anterior acierta el {pct(old5["accuracy"])}. Además estima un precio concreto, con un error
-mediano del {pct(X["median_error"], 0)}, y un intervalo.</p>
-<p><b><code>sync.bat fc27</code> ya descarga cartas y precios reales de FC 27.</b> La primera prueba gastó una sola petición: 1.000 de las
-21.353 cartas con precio, las de mayor valoración. Con esa muestra acierta el {pct(CONTROL["FC 27, las de más valoración"]["accuracy"], 0)}: son las cartas más
-difíciles.</p>
+<p>El modelo ya trabaja con el mercado real de FC 27: todas las cartas en venta de valoración 80 o más. Descargarlas costó tres peticiones,
+y la primera sincronización con el proceso nuevo gastó una. La última idea probada, entrenar sin las cartas de la última semana, empeora el resultado.</p>
+
+<h2>Resultados actuales</h2>
+{seasons}
+<p>Los jugadores con varias cartas aciertan menos porque suelen tener ediciones especiales y caras, que son las difíciles. Las cartas únicas son
+a menudo oros corrientes de precio bajo. Por la misma razón, la primera prueba con las 1.000 cartas más valoradas daba peor resultado.</p>
+<ul><li><b>Frente a la versión 1.0, en FC 27:</b> con {E27["exam_cards"]} cartas de jugadores apartados, la 1.1 acierta el {pct(x27["new"]["5"]["accuracy"], 0)} y la 1.0 el {pct(x27["v1"]["5"]["accuracy"], 0)}:
+entre {low27} y {high27} puntos de ventaja, con un 95 % de confianza.</li>
+<li><b>Precios falsos eliminados.</b> El servicio da un precio a cartas que no se venden, como iconos «a 750 monedas». Se quedan sin precio.</li>
+<li><b>Carta firmada:</b> se trata como un artículo distinto, porque tiene otro precio.</li></ul>
+{curve27}
+
+<h2>¿Quitar las cartas de la última semana?</h2>
+{recent}
+<p>No conviene. El resto de cartas no mejora, y las recientes se predicen mucho peor, porque el modelo deja de conocer las promociones
+nuevas. Su precio sí fluctúa más: en unas dos horas cambió un 5,2 % de mediana, frente al 3,5 % del resto. Pero eso es poco al lado del error del
+modelo, así que enseñan más de lo que confunden.</p>
 
 <h2>Versión 1.2: el nombre del jugador</h2>
 <p>La versión 1.2 tiene en cuenta lo que cuestan las otras cartas del mismo jugador. Todas las de Mbappé, por ejemplo, valen bastante
-más de lo que dicen sus atributos. De las cuatro ideas probadas es la única que baja el error: con claridad en FC 27 y
-por poco en FC 24.</p>
+más de lo que dicen sus atributos. De las cuatro ideas probadas es la que más baja el error, aunque la mejora es
+pequeña.</p>
 {ideas}
 <p class="note">Cambio del error medio del precio (en escala logarítmica) frente a la versión 1.1, en jugadores con otras cartas a la venta.
 Validación cruzada repetida tres veces. Entre paréntesis, intervalo del 95 %: si contiene el cero, puede ser azar.</p>
-<ul><li><b>Ritmo:</b> es cierto que un ritmo bajo abarata la carta, pero el modelo ya lo había aprendido del ritmo y la posición.</li>
+<ul><li><b>Ritmo:</b> es cierto que un ritmo bajo abarata la carta, pero el modelo ya lo aprende del ritmo y la posición. En FC 27 apunta a una mejora mínima que no se repite en FC 24.</li>
 <li><b>Estilos+:</b> ocurre lo mismo. FC 24 no los distingue en los datos, así que ahí se probó con los estilos normales.</li>
 <li><b>Retos (SBC):</b> las de FC 27 sin mercado ya estaban fuera. En FC 24 quitar 140 cartas no cambia nada; se identificaron por el nombre de la edición.</li>
 <li><b>Precio cero:</b> nunca han entrado en el entrenamiento, en ninguna versión.</li></ul>
 {exam12}
-<p>En las cartas apartadas, el error medio baja un 9 % cuando el jugador tiene otras cartas, y apenas cambia cuando no. El acierto de rango cambia tan poco que
-puede ser azar. Una carta firmada y su versión normal nunca se usan para predecirse entre sí.</p>
+<p>Por separado, cada medida podría deberse al azar. Se incorpora porque el error baja en las dos temporadas, tanto en la validación como en el examen,
+cuando el jugador tiene otras cartas. Una carta firmada y su versión normal nunca se usan para predecirse entre sí.</p>
 
-<h2>Primera medida con FC 27</h2>
-{control}
-<p class="note">Versión 1.2, validación cruzada. FC 27: precios de consola del 23 de diciembre de 2026.</p>
-<ul><li><b>La causa es la muestra, no la temporada.</b> Con las cartas más valoradas de FC 24, el modelo acierta menos que con las de FC 27.
-Con el mismo número de cartas de FC 24 elegidas al azar, sube al {pct(CONTROL["FC 24, al azar"]["accuracy"], 0)}.</li>
-<li><b>La versión 1.1 ya ganaba a la 1.0 en FC 27.</b> En {E27["exam_cards"]} cartas de jugadores apartados acierta el {pct(x27["new"]["5"]["accuracy"], 0)}, y la 1.0 el {pct(x27["v1"]["5"]["accuracy"], 0)}.
-Con tan pocas cartas la ventaja es imprecisa: entre {low27} y {high27} puntos, con un 95 % de confianza.</li>
-<li><b>Precios falsos eliminados.</b> El servicio da un precio a cartas que no se venden, como iconos «a 750 monedas». Eran 26 de 1.000.
-Con ellas, el acierto de la versión 1.1 parecía del 64 % en vez del 57 %, porque formaban un rango facilísimo.</li>
-<li><b>Dato nuevo:</b> la carta firmada se trata como un artículo distinto, porque tiene otro precio.</li></ul>
-{curve27}
-<p>El acierto sigue subiendo con cada carta añadida. Descargar el catálogo completo, unas 22 peticiones, es la mejora más clara que queda.</p>
-
-<h2>De la versión 1.0 a la 1.1: examen final</h2>
+<h2>De la versión 1.0 a la 1.1: examen final en FC 24</h2>
 <p>Antes de empezar aparté al 20 % de los jugadores, con todas sus cartas. Solo se usaron al final, para comparar las dos versiones.</p>
 {legend}{exam}
 <ul><li><b>Con 5 rangos, la mejora es sólida:</b> {gain5 * 100:.0f} puntos, con un intervalo de confianza del 95 % de {low5} a {high5}.</li>
@@ -228,17 +255,18 @@ carta e ignoraba su fecha de salida. La edición es decisiva: dos cartas parecid
 <li><b>Un solo modelo para todas las posiciones</b>, que aprende de todas las cartas a la vez, en lugar de quince con pocas cartas cada uno.</li>
 <li><b>Minimizar el error absoluto</b>, para que unas pocas cartas carísimas no lo arrastren. Baja el error mediano del 30 % al 23 %.</li>
 <li><b>Fronteras en los huecos del mercado.</b> El corte de 50.000 del TFM caía en plena aglomeración: el 16 % de las cartas valía entre 40.000 y 50.000. Las nuevas se calculan solo con los precios.</li></ul>
-<h2>Qué pesa en el precio</h2>
+<h2>Qué pesa en el precio (FC 24)</h2>
 {weights}
 <p>La edición y la valoración mandan. No aportan nada apreciable: {negligible}. En el caso de la posición, es probable que
 los atributos ya la delaten. Estos pesos indican de qué se sirve el modelo, no qué causa el precio.</p>
 
-<h2>Cuántos rangos usar</h2>
+<h2>Cuántos rangos usar (FC 24)</h2>
 {ranges}
-<p>Cinco es el equilibrio elegido: con seis o siete el acierto cae más rápido. Se cambia con una línea, <code>price_ranges</code>,
+<p>Cinco es el equilibrio elegido: con seis o siete el acierto cae más rápido. En FC 27, seis aciertan prácticamente lo mismo
+que cinco ({pct(x27["new"]["6"]["accuracy"], 0)} y {pct(x27["new"]["5"]["accuracy"], 0)} en su examen), así que ahí hay margen para uno más. Se cambia con una línea, <code>price_ranges</code>,
 en el fichero de la temporada. Las fronteras se recalculan con el mercado de cada año.</p>
 
-<h2>Dónde sigue fallando</h2>
+<h2>Dónde sigue fallando (FC 24)</h2>
 {confusion}
 <p class="note">Versión 1.2, validación cruzada con todas las cartas de FC 24. En número de cartas.</p>
 <p>El segundo rango es el más difícil: muchas de sus cartas se confunden con el tercero, el más poblado. Las más caras tienden a
@@ -246,31 +274,31 @@ quedarse cortas, probablemente porque influyen la popularidad del jugador y la o
 
 <h2>Algoritmos comparados</h2>
 {algorithms}
-<p>También probé CatBoost, más variables derivadas y combinaciones de varios modelos. Empataban con el elegido, que es más sencillo y no
+<p>Con el nombre del jugador ya incluido, volví a comparar variantes en las dos temporadas:</p>
+{contest}
+<p>Los árboles más grandes parecían algo mejores, pero el examen final no lo confirmó en FC 27, así que se mantiene el modelo actual.
+Antes probé también CatBoost, más variables derivadas y combinaciones de varios modelos. Empataban con el elegido, que es más sencillo y no
 añade dependencias.</p>
-
-<h2>Más cartas deberían ayudar</h2>
-{curve}
-<p>Al dar más cartas al modelo, mejora de forma constante, igual que en FC 27. El catálogo completo de FC 27 es unas siete veces mayor
-que este, así que cabe esperar un resultado mejor, pero hay que medirlo.</p>
 
 <h2>Sincronización desde internet</h2>
 {sources}
-<p>FUT Data es un servicio independiente, no de EA. Una sincronización completa gasta unas 22 peticiones, así que el cupo gratuito da para
-unas 45; después cuesta desde 29 dólares al mes. Cada <code>sync.bat</code> trae los últimos precios que tenga el
-servicio y reentrena.</p>
-<p>El tope de peticiones por sincronización se fija con <code>max_requests</code>. La última descarga queda guardada, y
-<code>sync.bat fc27 --offline</code> reentrena con ella sin gastar ninguna. <b>Comprobado con la API real:</b> una petición.
-<b>Comprobado solo con un servidor de pruebas:</b> la descarga de varias páginas seguidas.</p>
+<p>FUT Data es un servicio independiente, no de EA. El cupo gratuito es de 1.000 peticiones; después cuesta desde 29 dólares al mes. Cada petición trae
+como mucho 1.000 cartas, y la descarga de todo el mercado en una sola es exclusiva de un plan de pago. El proceso está pensado para gastar lo mínimo:</p>
+<ul><li><b>El catálogo se descarga una sola vez</b> y se guarda en el equipo. Si se interrumpe, continúa donde se quedó.</li>
+<li><b>Solo cartas de valoración 80 o más:</b> unas 2.600 de las 21.353 con precio. Las demás son cartas corrientes, que supongo baratas; no las he descargado para comprobarlo.</li>
+<li><b>Cada sincronización gasta una petición</b> y renueva los 1.000 precios más atrasados, además de recoger cartas nuevas. Con tres
+sincronizaciones se renueva todo el mercado; <code>--full</code> lo hace de una vez, con tres peticiones.</li>
+<li><b><code>--offline</code></b> reentrena sin gastar ninguna.</li></ul>
 
 <h2>Cómo se ha medido</h2>
-<ul><li><b>Versiones 1.0 y 1.1:</b> todas las cartas de un jugador caen en el mismo lado, entrenamiento o prueba.</li>
+<ul><li><b>Datos de FC 27:</b> las comparaciones usan el catálogo tal como se descargó; los resultados actuales, el de dos horas después, ya sincronizado.</li>
+<li><b>Versiones 1.0 y 1.1:</b> todas las cartas de un jugador caen en el mismo lado, entrenamiento o prueba.</li>
 <li><b>Versión 1.2:</b> se imita el uso real. Se predice una carta sin ver su precio, pero sí el de las otras del jugador. Es una situación algo más fácil, así que sus cifras no se
 comparan directamente con las anteriores; la tabla de la versión 1.2 mide las dos en las mismas condiciones.</li>
 <li>En FC 24, las decisiones de la 1.1 se tomaron con validación cruzada en {format_price(E["dev_cards"])} cartas; el examen usa otras {E["exam_cards"]}.</li>
 <li>Con 5 rangos, la versión 1.0 se evalúa con su mismo clasificador, ampliado de tres clases a cinco.</li>
 <li>Los ajustes de la versión 1.0 sí se eligieron viendo todas las cartas, lo que en todo caso la favorece en la comparación.</li>
-<li>Las cifras se regeneran con <code>scripts/experimentos.py</code> y <code>scripts/hipotesis.py</code>, y este documento con <code>scripts/informe_pdf.py</code>.</li></ul>
+<li>Las cifras se regeneran con <code>scripts/experimentos.py</code>, <code>scripts/hipotesis.py</code> y <code>scripts/metodos.py</code>, y este documento con <code>scripts/informe_pdf.py</code>.</li></ul>
 </body></html>"""
     out = ROOT / "docs" / "informe-mejoras.pdf"
     footer = '<div style="font:8px Segoe UI;color:#666;width:100%;text-align:center"><span class="pageNumber"></span></div>'

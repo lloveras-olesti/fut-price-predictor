@@ -2,7 +2,10 @@
 name = "EA FC 27"
 source = "fut-data"
 
-# Tope de peticiones a FUT Data por sincronización (0 = catálogo completo, unas 25). Cada una trae
-# 1.000 cartas, empezando por las de mayor valoración. El cupo gratuito es de 1.000 en total.
+# Peticiones a FUT Data por sincronización. Cada una renueva hasta 1.000 precios, los más atrasados primero.
+# El cupo gratuito es de 1.000 peticiones en total. `sync.bat <temporada> --full` ignora este tope una vez.
 max_requests = 1
+
+# Valoración mínima de las cartas que se descargan. Bajarla gasta más peticiones.
+min_rating = 80
 price_ranges = 5

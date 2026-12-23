@@ -9,7 +9,6 @@ Cada idea se añade sola al modelo de la versión 1.1 y se mide en dos situacion
 Antes de empezar se aparta el 20 % de las cartas; solo se usa al final con la idea elegida.
 """
 
-import gzip
 import json
 import sys
 
@@ -21,6 +20,7 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit
 from futprice.clean import load_cards
 from futprice.config import load_season
 from futprice.features import Catalog, PlayerHistory, build_features, card_keys
+from futprice.fetch import Store
 from futprice.train import fit_models, natural_cuts, player_groups, predict_log, to_band
 
 SEEDS = (1, 2, 3)
@@ -72,42 +72,6 @@ def with_styles(x, y, xt, players):
     return x.assign(StyleScore=own), xt.assign(StyleScore=StyleScore().fit(x, y).predict(xt))
 
 
-def residuals(x, y, players):
-    out = np.zeros(len(x))
-    for a, b in GroupKFold(5, shuffle=True, random_state=0).split(x, groups=players):
-        out[b] = y[b] - predict_log(fit_models(x.iloc[a], y[a], MODELS), x.iloc[b])
-    return out
-
-
-def shrinkage(per_card: pd.DataFrame) -> float:
-    """Varianza dentro de un jugador entre varianza entre jugadores: cuántas cartas hacen falta para fiarse."""
-    g = per_card.groupby("player")["r"]
-    n, var = g.size(), g.var()
-    within = (var * (n - 1))[n > 1].sum() / (n - 1)[n > 1].sum()
-    between = max(per_card["r"].var() - within, 1e-6)
-    return float(np.clip(within / between, 0.2, 20))
-
-
-def premium(res, players, base_cards, target_players):
-    """Cuánto más (o menos) valen las cartas de un jugador de lo que dicen sus atributos."""
-    per_card = pd.DataFrame({"player": players, "card": base_cards, "r": res}).groupby(["player", "card"]).r.mean()
-    per_card = per_card.reset_index()
-    k = shrinkage(per_card)
-    center = per_card["r"].median()
-    g = (per_card["r"] - center).groupby(per_card["player"])
-    return pd.Series(target_players).map(g.sum() / (g.size() + k)).fillna(0).to_numpy()
-
-
-def premium_without_self(res, players, base_cards):
-    """Lo mismo para las cartas de entrenamiento: cada una se mira solo con las otras cartas del jugador."""
-    d = pd.DataFrame({"player": players, "card": base_cards, "r": res})
-    per_card = d.groupby(["player", "card"]).r.mean().reset_index()
-    k, per_card["r"] = shrinkage(per_card), per_card["r"] - per_card["r"].median()
-    g = per_card.groupby("player")["r"]
-    per_card["p"] = (g.transform("sum") - per_card["r"]) / (g.transform("size") - 1 + k)
-    return d.merge(per_card[["card", "p"]], on="card", how="left")["p"].to_numpy()
-
-
 def predict(idea, cards, x, y, players, base, tr, te, sbc):
     if idea == "Sin cartas de retos":
         tr = tr[~sbc[tr]]
@@ -116,24 +80,9 @@ def predict(idea, cards, x, y, players, base, tr, te, sbc):
         xa, xb = add_pace(xa), add_pace(xb)
     if "Estilos" in idea:
         xa, xb = with_styles(xa, ya, xb, players[tr])
-    if idea == "Nombre como una variable más":
-        # Media del precio de las otras cartas del jugador; vacío si no tiene.
-        d = pd.DataFrame({"p": players[tr], "c": base[tr], "y": ya}).groupby(["p", "c"]).y.mean().reset_index()
-        g = d.groupby("p").y
-        d["own"] = (g.transform("sum") - d.y) / (g.transform("size") - 1).replace(0, np.nan)
-        xa = xa.assign(NamePrice=pd.Series(base[tr]).map(d.set_index("c").own).to_numpy())
-        xb = xb.assign(NamePrice=pd.Series(players[te]).map(g.mean()).to_numpy())
     if idea == CHOSEN:
         history = PlayerHistory(cards.iloc[tr], ya)
         xa, xb = history.add_to(xa, cards.iloc[tr]), history.add_to(xb, cards.iloc[te])
-    if "Prima" in idea:
-        res = residuals(xa, ya, players[tr])
-        prima = premium(res, players[tr], base[tr], players[te])
-        if "variable" in idea:
-            xa = xa.assign(Premium=premium_without_self(res, players[tr], base[tr]))
-            xb = xb.assign(Premium=prima)
-        else:
-            return predict_log(fit_models(xa, ya, MODELS), xb) + prima
     return predict_log(fit_models(xa, ya, MODELS), xb)
 
 
@@ -143,11 +92,7 @@ IDEAS = [
     "Sin cartas de retos",
     "Ritmo mínimo por posición",
     "Estilos+ resumidos en una puntuación",
-    "Nombre como una variable más",
     CHOSEN,
-    "Prima del jugador, sumada",
-    "Prima del jugador, como variable",
-    "Prima sumada + Ritmo + Estilos",
 ]
 
 
@@ -159,7 +104,7 @@ def main(season_id: str) -> None:
     sbc = is_sbc(cards)
     if season.raw_file.exists():
         # En FC 27 las cartas de retos ya están fuera; para medir su efecto hay que devolverles la cifra de la API.
-        raw = json.loads(gzip.decompress(season.raw_file.read_bytes()))
+        raw = Store(season.raw_file).cards.values()
         listed = cards["CardId"].map({str(c["card_id"]): (c.get("price") or {}).get("lowest") for c in raw})
         sbc = (~keep & listed.notna()).to_numpy()
         cards["Price"] = cards["Price"].fillna(listed)
@@ -192,7 +137,7 @@ def main(season_id: str) -> None:
         for idea in IDEAS:
             if idea == "Sin cartas de retos" and not sbc.any():
                 continue
-            if name == "jugador nuevo" and "rima" in idea and "+" not in idea or "Nombre" in idea and "nuevo" in name:
+            if name == "jugador nuevo" and idea == CHOSEN:
                 continue  # sin otras cartas del jugador, por definición no cambia nada
             if idea in table and idea != IDEAS[0]:
                 continue  # medido en una ejecución anterior; borra el JSON para repetirlo
