@@ -6,6 +6,7 @@ toolbarMode = "minimal"
 
 [server]
 address = "localhost"
+showEmailPrompt = false
 
 [theme]
 base = "dark"
