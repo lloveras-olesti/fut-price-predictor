@@ -61,7 +61,7 @@ def api(monkeypatch):
     server.url = f"http://127.0.0.1:{server.server_port}/cards"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     original = f.download
-    monkeypatch.setattr(f, "download", lambda key: original(key, server.url, pause=0))
+    monkeypatch.setattr(f, "download", lambda key, top=0: original(key, top, server.url, pause=0))
     monkeypatch.setenv("DATAFLUXOR_API_KEY", KEY)
     yield server
     server.shutdown()
@@ -85,12 +85,32 @@ def test_downloads_every_page_and_maps_fields(api, season):
     assert row["PlayerId"] == "50"
 
 
+def test_request_cap_and_offline_reuse(api, season):
+    season.max_requests = 2
+    f.fetch(season)
+    assert len(api.seen) == 2 and all(q["priced"] == "1" for q, _ in api.seen)
+    assert len(collect(season)) == 4
+    (season.inbox / f.FILE_NAME).unlink()
+    f.fetch(season, offline=True)
+    assert len(api.seen) == 2 and len(collect(season)) == 4
+
+
+def test_a_broken_answer_is_not_paid_twice(api, season):
+    api.script = [(200, {}, {"success": True})]
+    with pytest.raises(SeasonError, match="respuesta completa"):
+        f.fetch(season)
+    assert len(api.seen) == 1
+
+
 def test_stale_or_missing_prices_and_replaced_cards(api, season):
     stale = {"lowest": 9, "at": "2026-12-01T00:00:00Z", "stale": True}
-    api.cards = [card(0), card(1, price=None), card(2, price=stale), card(3, replaced=True)]
+    unsold = {"console": {"listings": [], "range_min": 0, "range_max": 0}}
+    sold = {"console": {"listings": [1000], "range_min": 700, "range_max": 9000}}
+    api.cards = [card(0, prices=sold), card(1, price=None), card(2, price=stale), card(3, replaced=True)]
+    api.cards.append(card(4, prices=unsold))
     f.fetch(season)
     cards = clean(collect(season), season)
-    assert len(cards) == 3 and cards["Price"].notna().sum() == 1
+    assert len(cards) == 4 and cards["Price"].notna().sum() == 1
 
 
 def test_waits_when_asked_and_restarts_if_the_catalogue_moves(api, season):

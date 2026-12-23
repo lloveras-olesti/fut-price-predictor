@@ -11,7 +11,7 @@ from futprice.predict import format_price
 from futprice.train import train
 
 
-def sync(season_id: str) -> None:
+def sync(season_id: str, offline: bool = False) -> None:
     season_id = season_id.strip().lower()
     if season_id not in list_seasons():
         create_season(season_id)
@@ -19,8 +19,8 @@ def sync(season_id: str) -> None:
     season = load_season(season_id)
     print(season.name)
     if season.source == "fut-data":
-        print("Descarga de FUT Data")
-        fetch(season)
+        print("Última descarga guardada" if offline else "Descarga de FUT Data")
+        fetch(season, offline)
     print("1/3 Recogida")
     raw = collect(season)
     print("2/3 Limpieza")
@@ -46,10 +46,13 @@ def main(argv: list[str] | None = None) -> int:
         "new": "crea la configuración de una temporada",
     }.items():
         commands.add_parser(name, help=text).add_argument("season")
+    commands.choices["sync"].add_argument(
+        "--offline", action="store_true", help="reentrena con la última descarga, sin gastar peticiones"
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "sync":
-            sync(args.season)
+            sync(args.season, args.offline)
         else:
             season = create_season(args.season)
             print(f"Creada seasons/{season.id}.toml")

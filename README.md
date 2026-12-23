@@ -31,13 +31,18 @@ La interfaz tiene tres pestañas:
 .\sync.bat fc27
 ```
 
-Descarga todas las cartas con su precio actual, limpia los datos y reentrena. Repítelo cuando quieras actualizar.
+Descarga cartas con su precio actual, limpia los datos y reentrena. Repítelo cuando quieras actualizar.
 
 La fuente es [FUT Data](https://datafluxor.com/fut-data), un servicio independiente con una API pensada para programas (EA no ofrece ninguna API pública de precios). La primera vez pide una clave, que se crea gratis en su web, en *Workspace > API access*. Se guarda fuera del repositorio, en `~/.futprice/`, o donde indique `key_file` en un `local.toml`.
 
-El cupo gratuito es de 1.000 peticiones y cada sincronización gasta unas 25. Si algo falla a mitad de la descarga, se conservan los datos anteriores.
+El cupo gratuito es de 1.000 peticiones. `max_requests`, en `seasons/fc27.toml`, decide cuántas gasta cada sincronización:
 
-> La descarga está probada contra un servidor local que imita la API, no todavía con el catálogo real de FC 27.
+- `1`, el valor actual: las 1.000 cartas de mayor valoración.
+- `0`: el catálogo completo, unas 22 peticiones. Es lo que da mejores predicciones.
+
+`.\sync.bat fc27 --offline` reentrena con la última descarga sin gastar ninguna. Si algo falla a mitad de la descarga, se conservan los datos anteriores.
+
+> Con la API real se ha probado una sincronización de una petición. La descarga de varias páginas está probada con un servidor local que la imita.
 
 ## Cómo funciona
 
@@ -87,6 +92,10 @@ Examen final con 546 cartas de jugadores apartados desde el principio (2.818 car
 | Error mediano del precio | no lo estimaba | **22 %** |
 
 Decir siempre el rango más frecuente acertaría el 47,1 % con cinco rangos. La mejora con 3 rangos no es estadísticamente concluyente; con 5, sí.
+
+### Primera medida en EA FC 27
+
+Con las 974 cartas más valoradas que tienen mercado (diciembre de 2026) acierta el 56 % con 5 rangos. Son las más difíciles: con la misma selección de FC 24 acierta el 49 %, y con el mismo número de cartas al azar, el 72 %. El detalle está en el informe.
 
 El **[informe de mejoras (PDF)](docs/informe-mejoras.pdf)** explica qué aportó cada cambio, qué variables pesan más y dónde falla. Sus cifras se regeneran con `scripts/experimentos.py`.
 

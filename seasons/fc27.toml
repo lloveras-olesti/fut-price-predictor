@@ -1,4 +1,8 @@
 # EA FC 27: las cartas se descargan de FUT Data en cada sincronización.
 name = "EA FC 27"
 source = "fut-data"
+
+# Tope de peticiones a FUT Data por sincronización (0 = catálogo completo, unas 25). Cada una trae
+# 1.000 cartas, empezando por las de mayor valoración. El cupo gratuito es de 1.000 en total.
+max_requests = 1
 price_ranges = 5

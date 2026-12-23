@@ -1,12 +1,13 @@
 @echo off
 rem Sincroniza una temporada: descarga las cartas y precios actuales, limpia y reentrena.
-rem Uso: sync.bat fc27   (sin argumento, la pregunta)
+rem Uso: sync.bat fc27             (sin argumento, la pregunta)
+rem      sync.bat fc27 --offline   (reentrena con la ultima descarga, sin gastar peticiones)
 setlocal
 cd /d "%~dp0"
 set "SEASON=%~1"
 if not defined SEASON set /p "SEASON=Temporada (por ejemplo fc27, o demo): "
 call "%~dp0_env.bat" || goto :fail
-".venv\Scripts\python.exe" -m futprice sync "%SEASON%" || goto :fail
+".venv\Scripts\python.exe" -m futprice sync "%SEASON%" %~2 || goto :fail
 echo.
 echo Listo. Abre la interfaz con app.bat
 if "%~1"=="" pause

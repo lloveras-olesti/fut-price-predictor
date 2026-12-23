@@ -15,6 +15,8 @@ BLUE, GRAY, INK, MUTED = "#257de0", "#b4b4b4", "#191919", "#666666"
 E = json.loads((ROOT / "docs/experimentos_fc24.json").read_text(encoding="utf-8"))
 M = json.loads((ROOT / "models/fc24/metrics.json").read_text(encoding="utf-8"))
 X = E["exam"]
+E27 = json.loads((ROOT / "docs/experimentos_fc27.json").read_text(encoding="utf-8"))
+CONTROL = json.loads((ROOT / "docs/control_muestra.json").read_text(encoding="utf-8"))
 
 
 def pct(v: float, digits: int = 1) -> str:
@@ -110,6 +112,20 @@ def main() -> None:
             ["FUT Data", "API pensada para programas. Anuncia unas 22.000 cartas de FC 27 y 1.000 peticiones gratis.", "<b>Sí</b>"],
         ],
     )  # fmt: skip
+    x27 = E27["exam"]
+    low27, high27 = (round(v * 100) for v in x27["ci95_gain_same_5"])
+    control = table(
+        ["Muestra", "Cartas", "Valoración mínima", "Error mediano de precio", "Acierto con 5 rangos"],
+        [
+            [k, format_price(v["cards"]), str(v["min_rating"]), pct(v["median_error"], 0), pct(v["accuracy"])]
+            for k, v in CONTROL.items()
+        ],
+        strong=0,
+    )
+    curve27 = table(
+        ["Cartas de entrenamiento, FC 27", "Error mediano de precio", "Acierto con 5 rangos"],
+        [[format_price(p["cards"]), pct(p["median_error"], 0), pct(p["accuracy_5"])] for p in E27["learning_curve"]],
+    )
     page = f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>Informe de mejoras · versión 1.1</title><style>
 @page {{ size: A4; margin: 18mm 17mm }}
 body {{ font: 10.3pt/1.5 "Segoe UI", system-ui, sans-serif; color: {INK}; margin: 0 }}
@@ -126,7 +142,7 @@ th {{ text-align: left; font-weight: 600; border-bottom: 1.5px solid {INK}; padd
 td {{ border-bottom: 1px solid #e2e2e2; padding: 1.5mm 2mm 1.5mm 0; vertical-align: top }} .strong td {{ font-weight: 600 }}
 </style><body>
 <h1>Predictor de precios de Ultimate Team: qué cambia en la versión 1.1</h1>
-<p class="sub">Informe de resultados. Cifras medidas con las {format_price(E["cards"])} cartas con precio de EA FC 24, recogidas en junio de 2024.</p>
+<p class="sub">Informe de resultados. Salvo en el apartado de FC 27, son cifras de las {format_price(E["cards"])} cartas con precio de EA FC 24, de junio de 2024.</p>
 <div class="tiles">
 <div><b>5 rangos</b><span>de precio, en lugar de 3</span></div>
 <div><b>{pct(new5["accuracy"])}</b><span>acierta el rango; la 1.0 acertaba el {pct(old3["accuracy"])} con 3</span></div>
@@ -135,8 +151,22 @@ td {{ border-bottom: 1px solid #e2e2e2; padding: 1.5mm 2mm 1.5mm 0; vertical-ali
 <p>El modelo distingue ahora cinco rangos y acierta {(old3["accuracy"] - new5["accuracy"]) * 100:.0f} puntos menos que antes con tres. A igualdad de rangos la mejora es clara:
 adaptado a esos mismos cinco, el modelo anterior acierta el {pct(old5["accuracy"])}. Además estima un precio concreto, con un error
 mediano del {pct(X["median_error"], 0)}, y un intervalo.</p>
-<p><b><code>sync.bat fc27</code> está preparado para descargar los datos de internet, pero no se ha probado con el catálogo real:
-falta una clave gratuita de la API.</b> Por eso ninguna cifra de este informe es de FC 27: se medirán en la primera sincronización y aparecerán en la interfaz.</p>
+<p><b><code>sync.bat fc27</code> ya descarga cartas y precios reales de FC 27.</b> La primera prueba gastó una sola petición: 1.000 de las
+21.353 cartas con precio, las de mayor valoración. Con esa muestra acierta el {pct(CONTROL["FC 27, las de más valoración"]["accuracy"], 0)}, porque son las cartas más
+difíciles. Lo explica el apartado siguiente.</p>
+
+<h2>Primera medida con FC 27</h2>
+{control}
+<p class="note">Validación cruzada. FC 27: precios de consola del 23 de diciembre de 2026.</p>
+<ul><li><b>La causa es la muestra, no la temporada.</b> Con las cartas más valoradas de FC 24, el modelo acierta menos que con las de FC 27.
+Con el mismo número de cartas de FC 24 elegidas al azar, sube al {pct(CONTROL["FC 24, al azar"]["accuracy"], 0)}.</li>
+<li><b>La versión nueva también gana en FC 27.</b> En {E27["exam_cards"]} cartas de jugadores apartados acierta el {pct(x27["new"]["5"]["accuracy"], 0)}, y la 1.0 el {pct(x27["v1"]["5"]["accuracy"], 0)}.
+Con tan pocas cartas la ventaja es imprecisa: entre {low27} y {high27} puntos, con un 95 % de confianza.</li>
+<li><b>Precios falsos eliminados.</b> El servicio da un precio a cartas que no se venden, como iconos «a 750 monedas». Eran 26 de 1.000.
+Sin quitarlas, el acierto parecía mayor (64 %), pero era un espejismo: formaban un rango facilísimo.</li>
+<li><b>Dato nuevo:</b> la carta firmada se trata como un artículo distinto, porque tiene otro precio.</li></ul>
+{curve27}
+<p>El acierto sigue subiendo con cada carta añadida. Descargar el catálogo completo, unas 22 peticiones, es la mejora más clara que queda.</p>
 
 <h2>Resultado del examen final</h2>
 <p>Antes de empezar aparté al 20 % de los jugadores, con todas sus cartas. Solo se usaron al final, para comparar las dos versiones.</p>
@@ -177,16 +207,17 @@ añade dependencias.</p>
 
 <h2>Más cartas deberían ayudar</h2>
 {curve}
-<p>Al dar más cartas al modelo, mejora de forma constante. El catálogo de FC 27 es unas siete veces mayor, así que cabe esperar un
-resultado mejor, pero es una expectativa: es otro mercado y hay que medirlo.</p>
+<p>Al dar más cartas al modelo, mejora de forma constante, igual que en FC 27. El catálogo completo de FC 27 es unas siete veces mayor
+que este, así que cabe esperar un resultado mejor, pero hay que medirlo.</p>
 
 <h2>Sincronización desde internet</h2>
 {sources}
-<p>FUT Data es un servicio independiente, no de EA. Una sincronización completa gasta unas 25 peticiones, así que el cupo gratuito da para
-unas 40; después cuesta desde 29 dólares al mes. Cada <code>sync.bat</code> trae los últimos precios que tenga el
+<p>FUT Data es un servicio independiente, no de EA. Una sincronización completa gasta unas 22 peticiones, así que el cupo gratuito da para
+unas 45; después cuesta desde 29 dólares al mes. Cada <code>sync.bat</code> trae los últimos precios que tenga el
 servicio y reentrena.</p>
-<p><b>Comprobado:</b> la descarga completa contra un servidor de pruebas que imita la API, el formato de carta contra el ejemplo
-público del servicio, y el rechazo de una clave falsa por la API real. <b>Sin comprobar:</b> una descarga real de FC 27, que necesita la clave.</p>
+<p>El tope de peticiones por sincronización se fija con <code>max_requests</code>. La última descarga queda guardada, y
+<code>sync.bat fc27 --offline</code> reentrena con ella sin gastar ninguna. <b>Comprobado con la API real:</b> una petición.
+<b>Comprobado solo con un servidor de pruebas:</b> la descarga de varias páginas seguidas.</p>
 
 <h2>Cómo se ha medido</h2>
 <ul><li>Todas las cartas de un jugador caen siempre en el mismo lado, entrenamiento o prueba. Si no, el modelo reconocería al jugador.</li>

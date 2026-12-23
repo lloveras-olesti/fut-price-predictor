@@ -33,7 +33,7 @@ from futprice.train import (
 )
 
 TFM_CUTS = [50_000, 500_000]
-NEW_COLUMNS = ["Release", "MainPos", "ReleaseSize", "ReleaseRating", "RatingVsRelease", "DaysOut"]
+NEW_COLUMNS = ["Release", "Hologram", "MainPos", "ReleaseSize", "ReleaseRating", "RatingVsRelease", "DaysOut"]
 BOOST = {
     "radioactive", "versusfire", "versusice", "winterwildcard", "uefaeuroptg", "uefaeuromakeyourmark",
     "copaamericaptg", "copaamericamakeyourmark",

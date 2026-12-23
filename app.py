@@ -35,6 +35,8 @@ def show_prediction(row: pd.Series, cuts: list[int]) -> int:
     left.metric("Rango de precio previsto (monedas)", labels[best])
     right.metric("Precio estimado", format_estimate(row["Estimate"]))
     right.caption(f"8 de cada 10 veces, entre {format_estimate(row['Low'])} y {format_estimate(row['High'])}")
+    if int(to_band(row["Estimate"], cuts)) != best:
+        st.caption("El precio estimado cae fuera del rango más probable: la carta está entre dos rangos.")
     for label, p in zip(labels, probs, strict=True):
         st.progress(float(min(max(p, 0), 1)), text=f"{label} · {p:.0%}")
     return best
@@ -48,7 +50,9 @@ def pick_card(cards: pd.DataFrame, key: str) -> pd.Series:
     def label(i) -> str:
         row = options.loc[i]
         text = f"{row['Release']} · {row['Rating']:.0f}"
-        same = (options["Release"] == row["Release"]) & (options["Rating"] == row["Rating"])
+        text += {"pristine": " · firmada", "holographic": " · holográfica"}.get(row.get("Hologram"), "")
+        kind = [c for c in ("Release", "Rating", "Hologram") if c in options]
+        same = (options[kind].astype(str) == row[kind].astype(str)).all(axis=1)
         if same.sum() > 1:
             text += f" · {row.get('Club', '')} · n.º {list(options.index[same]).index(i) + 1}"
         return text

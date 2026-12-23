@@ -14,7 +14,7 @@ DETAIL_STATS = [
     "StandTackle", "SlideTackle", "Jumping", "Stamina", "Strength", "Aggression",
 ]  # fmt: skip
 NUMERIC = ["Rating", "Skills", "WeakFoot", "Height", *FACE_STATS, *DETAIL_STATS]
-CATEGORICAL = ["Group", "Club", "League", "Nation", "Foot", "BodyType", "Accelerate"]
+CATEGORICAL = ["Group", "Hologram", "Club", "League", "Nation", "Foot", "BodyType", "Accelerate"]
 WORK_RATES = ["AttWR", "DefWR"]  # EA los retiró en FC 25: son opcionales, como todo lo que no es esencial
 LISTS = ["Pos", "Playstyles", "PlaystylesPlus"]
 

@@ -8,6 +8,10 @@ name = "{name}"
 #   "csv"       solo se usan los CSV que copies en data/inbox/<temporada>/
 source = "fut-data"
 
+# Tope de peticiones a FUT Data por sincronización (0 = catálogo completo, unas 25). Cada una trae
+# 1.000 cartas, empezando por las de mayor valoración. El cupo gratuito es de 1.000 en total.
+max_requests = 0
+
 # Cuántos rangos de precio distinguir. Las fronteras se calculan con los precios de la temporada.
 # También se pueden fijar a mano, en monedas: price_ranges = [5000, 30000, 100000, 500000]
 price_ranges = 5

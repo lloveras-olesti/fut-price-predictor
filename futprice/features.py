@@ -62,6 +62,7 @@ def variable_groups(x: pd.DataFrame) -> dict[str, list[str]]:
     faces_and_details = [c for c in NUMERIC if c in x and c not in ("Rating", "Skills", "WeakFoot", "Height")]
     groups = {
         "Edición de la carta": ["Release", "Group", "ReleaseSize", "ReleaseRating"],
+        "Holograma o firma": ["Hologram"],
         "Valoración": ["Rating", "RatingVsRelease"],
         "Atributos (ritmo, tiro…)": faces_and_details,
         "Días desde que salió": ["DaysOut"],
