@@ -80,7 +80,7 @@ def tab_card(cards: pd.DataFrame, cuts: list[int]) -> None:
         off = abs(int(to_band(card["Price"], cuts)) - best)
         verdict = {0: "✅ acierta el rango", 1: "🟡 se queda en el rango de al lado"}.get(off, "❌ falla el rango")
         st.write(f"Precio en los datos: **{format_price(card['Price'])}** · {verdict}")
-        st.caption("Predicción hecha por un modelo que no ha visto ninguna carta de este jugador.")
+        st.caption("Predicción hecha por un modelo que no ha visto el precio de esta carta, solo los de otras.")
     else:
         st.write("Esta carta no tiene precio de mercado en los datos: el modelo estima el que tendría.")
 
@@ -114,7 +114,7 @@ def tab_simulate(cards: pd.DataFrame, season, stamp: float) -> None:
     bundle = cached_model(season.id, stamp)
     with result:
         show_prediction(predict_cards(pd.DataFrame([card])[columns], bundle).iloc[0], bundle["cuts"])
-        st.caption("El modelo ya conoce la carta de partida: sin cambios tenderá a repetir su precio real.")
+        st.caption("Cuenta el precio de las otras cartas del jugador. Sin cambios, tenderá a repetir el precio real.")
 
 
 def tab_quality(metrics: dict) -> None:
@@ -130,9 +130,15 @@ def tab_quality(metrics: dict) -> None:
             f"acierta el **{metrics['sure_accuracy']:.0%}**."
         )
     st.caption(
-        f"{metrics['cards_with_price']} cartas con precio, validación cruzada agrupada por jugador. "
+        f"{metrics['cards_with_price']} cartas con precio, cada una predicha sin haber visto el suyo. "
         f"Entrenado el {metrics['trained_at'][:16].replace('T', ' a las ')}."
     )
+    if len(metrics["by_player"]) == 2:
+        k, n = metrics["by_player"]["known"], metrics["by_player"]["new"]
+        st.write(
+            f"Con otras cartas del jugador a la venta acierta el **{k['accuracy']:.0%}** ({k['cards']} cartas); "
+            f"si es su única carta, el **{n['accuracy']:.0%}** ({n['cards']})."
+        )
     labels = band_labels(metrics["cuts"])
     st.subheader("Real (filas) frente a previsto (columnas)")
     st.dataframe(pd.DataFrame(metrics["confusion"], index=labels, columns=labels), width="stretch")

@@ -1,0 +1,210 @@
+{
+  "season": "EA FC 27",
+  "cards": 1000,
+  "sbc": 26,
+  "cuts": [
+    35000,
+    130000,
+    410000,
+    1500000
+  ],
+  "situations": {
+    "jugador nuevo": {
+      "Versión 1.1": {
+        "cards": 771.0,
+        "accuracy": 0.5520968439256377,
+        "mae": 0.26072982491588187,
+        "median_error": 0.4685198301945889,
+        "mae_change_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "Sin cartas de retos": {
+        "cards": 771.0,
+        "accuracy": 0.5477734543882404,
+        "mae": 0.26104026620120446,
+        "median_error": 0.46291829529619316,
+        "mae_change_ci95": [
+          -0.006933225204486642,
+          0.006917511593718963
+        ]
+      },
+      "Ritmo mínimo por posición": {
+        "cards": 771.0,
+        "accuracy": 0.556420233463035,
+        "mae": 0.26021336757986613,
+        "median_error": 0.4675437527435012,
+        "mae_change_ci95": [
+          -0.004831398028394837,
+          0.004037317317020783
+        ]
+      },
+      "Estilos+ resumidos en una puntuación": {
+        "cards": 771.0,
+        "accuracy": 0.558149589277994,
+        "mae": 0.2606095428852209,
+        "median_error": 0.4662748138975255,
+        "mae_change_ci95": [
+          -0.0037208953440963726,
+          0.0034394948542904127
+        ]
+      },
+      "Prima sumada + Ritmo + Estilos": {
+        "cards": 771.0,
+        "accuracy": 0.5551232166018157,
+        "mae": 0.2596852683544422,
+        "median_error": 0.461944167704714,
+        "mae_change_ci95": [
+          -0.004858240566143931,
+          0.0029774915323966004
+        ]
+      }
+    },
+    "jugador conocido": {
+      "Versión 1.1": {
+        "cards": 386.0,
+        "accuracy": 0.5587219343696027,
+        "mae": 0.2541534711504238,
+        "median_error": 0.4435267255443079,
+        "mae_change_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "Sin cartas de retos": {
+        "cards": 386.0,
+        "accuracy": 0.5561312607944732,
+        "mae": 0.2562688225615606,
+        "median_error": 0.4505798771223746,
+        "mae_change_ci95": [
+          -0.006244692173116048,
+          0.010250867406585543
+        ]
+      },
+      "Ritmo mínimo por posición": {
+        "cards": 386.0,
+        "accuracy": 0.5466321243523317,
+        "mae": 0.2578003347583085,
+        "median_error": 0.46158576308246607,
+        "mae_change_ci95": [
+          -0.0019705443871182223,
+          0.009405406435717313
+        ]
+      },
+      "Estilos+ resumidos en una puntuación": {
+        "cards": 386.0,
+        "accuracy": 0.5544041450777202,
+        "mae": 0.25518753845572456,
+        "median_error": 0.442757600009193,
+        "mae_change_ci95": [
+          -0.0041686103763987166,
+          0.006446102611814472
+        ]
+      },
+      "Nombre como una variable más": {
+        "cards": 386.0,
+        "accuracy": 0.5984455958549223,
+        "mae": 0.23623188404783615,
+        "median_error": 0.3947574203202526,
+        "mae_change_ci95": [
+          -0.029998531301080936,
+          -0.006134770877423126
+        ]
+      },
+      "Prima del jugador, sumada": {
+        "cards": 386.0,
+        "accuracy": 0.5690846286701209,
+        "mae": 0.2549960155401647,
+        "median_error": 0.41835693215558334,
+        "mae_change_ci95": [
+          -0.01337546039791679,
+          0.016165690682811703
+        ]
+      },
+      "Prima del jugador, como variable": {
+        "cards": 386.0,
+        "accuracy": 0.5803108808290155,
+        "mae": 0.23745692039378563,
+        "median_error": 0.3960887521156197,
+        "mae_change_ci95": [
+          -0.029775709881128144,
+          -0.0036976660943428925
+        ]
+      },
+      "Prima sumada + Ritmo + Estilos": {
+        "cards": 386.0,
+        "accuracy": 0.5544041450777203,
+        "mae": 0.25825377317393494,
+        "median_error": 0.4212985483874025,
+        "mae_change_ci95": [
+          -0.01115259598492064,
+          0.020358008086833745
+        ]
+      },
+      "Nombre: precio y valoración de sus otras cartas": {
+        "cards": 386.0,
+        "accuracy": 0.5915371329879102,
+        "mae": 0.23974053402423998,
+        "median_error": 0.40251106213120097,
+        "mae_change_ci95": [
+          -0.025940066940206202,
+          -0.002956743089026641
+        ]
+      }
+    }
+  },
+  "exam": {
+    "todas": {
+      "cards": 203,
+      "Versión 1.1": {
+        "accuracy": 0.6059113300492611,
+        "mae": 0.2418728528647283,
+        "median_error": 0.42608766182034163
+      },
+      "Nombre: precio y valoración de sus otras cartas": {
+        "accuracy": 0.6206896551724138,
+        "mae": 0.23274372604339943,
+        "median_error": 0.4222898327177478
+      },
+      "gain_ci95": [
+        -0.04878646580583453,
+        0.08134948932646295
+      ]
+    },
+    "jugador conocido": {
+      "cards": 96,
+      "Versión 1.1": {
+        "accuracy": 0.5729166666666666,
+        "mae": 0.26456918989915446,
+        "median_error": 0.5439540075860366
+      },
+      "Nombre: precio y valoración de sus otras cartas": {
+        "accuracy": 0.5729166666666666,
+        "mae": 0.24154896797092604,
+        "median_error": 0.42480489040311764
+      },
+      "gain_ci95": [
+        -0.1064115762983299,
+        0.11
+      ]
+    },
+    "jugador nuevo": {
+      "cards": 107,
+      "Versión 1.1": {
+        "accuracy": 0.6355140186915887,
+        "mae": 0.2215097841235609,
+        "median_error": 0.3951325470258269
+      },
+      "Nombre: precio y valoración de sus otras cartas": {
+        "accuracy": 0.6635514018691588,
+        "mae": 0.2248436959028148,
+        "median_error": 0.4222898327177478
+      },
+      "gain_ci95": [
+        -0.029717971797179717,
+        0.09345794392523364
+      ]
+    }
+  }
+}

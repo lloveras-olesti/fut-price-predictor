@@ -5,8 +5,9 @@
   2. Los errores que comete con jugadores que no ha visto dicen cuánto fiarse de cada estimación. Con ellos se
      calculan la probabilidad de cada rango y el intervalo de precio.
 
-La evaluación usa validación cruzada agrupada por jugador: ninguna carta de un jugador se evalúa con un modelo que
-haya visto otra carta suya.
+La evaluación imita el uso real: una carta nueva en un mercado donde el jugador puede tener ya otras. La versión
+firmada y la normal de una misma carta van siempre juntas, porque una revelaría el precio de la otra. Los aciertos se
+dan también por separado para los jugadores sin ninguna otra carta.
 """
 
 import json
@@ -21,8 +22,16 @@ from sklearn.metrics import f1_score
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 
-from futprice.config import POSITIONS, Season, SeasonError, text_key
-from futprice.features import Catalog, build_features, make_preprocessor, variable_groups
+from futprice.config import POSITIONS, Season, SeasonError
+from futprice.features import (
+    Catalog,
+    PlayerHistory,
+    build_features,
+    card_keys,
+    make_preprocessor,
+    player_keys,
+    variable_groups,
+)
 
 SEED = 123
 FOLDS = 5
@@ -96,20 +105,24 @@ def band_probabilities(scenarios: np.ndarray, cuts: list[int]) -> np.ndarray:
 
 
 def player_groups(cards: pd.DataFrame) -> np.ndarray:
-    names = cards["Name"].map(text_key)
-    return (cards["PlayerId"].fillna(names) if "PlayerId" in cards else names).to_numpy()
+    return player_keys(cards).to_numpy(dtype=object)
 
 
-def cross_validate(x: pd.DataFrame, log_price: np.ndarray, groups: np.ndarray, cuts: list[int], models: int = MODELS):
-    """Estimación, escenarios y probabilidades de cada carta, siempre con modelos que no conocen a su jugador."""
+def cross_validate(cards: pd.DataFrame, x: pd.DataFrame, log_price: np.ndarray, cuts: list[int], models: int = MODELS):
+    """Estimación, intervalo y probabilidades de cada carta, siempre con modelos que no han visto su precio."""
+    groups = card_keys(cards).to_numpy(dtype=object)
+    known = np.zeros(len(x), dtype=bool)
     estimate, fold = np.zeros(len(x)), np.zeros(len(x), dtype=int)
     weights: list[dict] = []
     splits = GroupKFold(FOLDS, shuffle=True, random_state=SEED).split(x, groups=groups)
     for i, (train, test) in enumerate(splits):
-        fitted = fit_models(x.iloc[train], log_price[train], models)
-        estimate[test] = predict_log(fitted, x.iloc[test])
+        history = PlayerHistory(cards.iloc[train], log_price[train])
+        fitted = fit_models(history.add_to(x.iloc[train], cards.iloc[train]), log_price[train], models)
+        x_test = history.add_to(x.iloc[test], cards.iloc[test])
+        estimate[test] = predict_log(fitted, x_test)
+        known[test] = x_test["PlayerPrice"].notna()
         fold[test] = i
-        weights.append(permutation_weights(fitted, x.iloc[test], log_price[test]))
+        weights.append(permutation_weights(fitted, x_test, log_price[test]))
     error = log_price - estimate
     probs, low, high = np.zeros((len(x), len(cuts) + 1)), np.zeros(len(x)), np.zeros(len(x))
     for i in range(FOLDS):
@@ -117,7 +130,7 @@ def cross_validate(x: pd.DataFrame, log_price: np.ndarray, groups: np.ndarray, c
         scenarios = price_scenarios(estimate[test], estimate[rest], error[rest])
         probs[test] = band_probabilities(scenarios, cuts)
         low[test], high[test] = np.quantile(scenarios, INTERVAL, axis=1)
-    return estimate, probs, low, high, pd.DataFrame(weights).mean().to_dict()
+    return estimate, probs, low, high, known, pd.DataFrame(weights).mean().to_dict()
 
 
 def permutation_weights(models: list, x: pd.DataFrame, log_price: np.ndarray) -> dict[str, float]:
@@ -152,12 +165,13 @@ def train(cards: pd.DataFrame, season: Season) -> dict:
     catalog = Catalog.of(cards)
     x = build_features(priced, catalog)
 
-    estimate, probs, low, high, weights = cross_validate(x, log_price, player_groups(priced), cuts)
-    models = fit_models(x, log_price)
-    history = {"estimate": estimate, "error": log_price - estimate}
-    bundle = {"models": models, "catalog": catalog, "cuts": cuts, "history": history}
+    estimate, probs, low, high, known, weights = cross_validate(priced, x, log_price, cuts)
+    players = PlayerHistory(priced, log_price)
+    models = fit_models(players.add_to(x, priced), log_price)
+    past = {"estimate": estimate, "error": log_price - estimate}
+    bundle = {"models": models, "catalog": catalog, "players": players, "cuts": cuts, "past": past}
 
-    # Con precio: predicción de un modelo que no conoce al jugador. Sin precio: el modelo final.
+    # Con precio: predicción de un modelo que no ha visto el de esa carta. Sin precio: el modelo final.
     parts = [_table(priced["CardId"], estimate, probs, low, high)]
     unpriced = cards[cards["Price"].isna()].reset_index(drop=True)
     if len(unpriced):
@@ -173,6 +187,11 @@ def train(cards: pd.DataFrame, season: Season) -> dict:
         "cards": len(cards),
         "cards_with_price": len(priced),
         "overall": summary(price, probs, cuts),
+        "by_player": {
+            name: {"cards": int(m.sum()), **summary(price[m], probs[m], cuts)}
+            for name, m in {"known": known, "new": ~known}.items()
+            if m.any()
+        },
         "median_error": float(np.median(np.abs(10 ** (estimate - log_price) - 1))),
         "interval_coverage": float(((log_price >= low) & (log_price <= high)).mean()),
         "sure_share": float(sure.mean()),
@@ -203,7 +222,8 @@ def _table(card_id, estimate, probs, low, high) -> pd.DataFrame:
 
 
 def predict_cards(cards: pd.DataFrame, bundle: dict) -> pd.DataFrame:
-    estimate = predict_log(bundle["models"], build_features(cards, bundle["catalog"]))
-    scenarios = price_scenarios(estimate, bundle["history"]["estimate"], bundle["history"]["error"])
+    x = bundle["players"].add_to(build_features(cards, bundle["catalog"]), cards)
+    estimate = predict_log(bundle["models"], x)
+    scenarios = price_scenarios(estimate, bundle["past"]["estimate"], bundle["past"]["error"])
     low, high = np.quantile(scenarios, INTERVAL, axis=1)
     return _table(cards["CardId"].to_numpy(), estimate, band_probabilities(scenarios, bundle["cuts"]), low, high)

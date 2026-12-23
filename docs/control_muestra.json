@@ -2,37 +2,37 @@
   "FC 27, las de más valoración": {
     "cards": 974,
     "min_rating": 86,
-    "median_error": 0.4527976413711732,
-    "accuracy": 0.5616016427104723,
-    "within_one": 0.9568788501026694,
-    "macro_f1": 0.5307460400599472,
+    "median_error": 0.3705889602598229,
+    "accuracy": 0.6365503080082136,
+    "within_one": 0.9784394250513347,
+    "macro_f1": 0.6299390809256391,
     "baseline_accuracy": 0.2741273100616016
   },
   "FC 24, las de más valoración": {
     "cards": 974,
     "min_rating": 89,
-    "median_error": 0.4959765516609395,
-    "accuracy": 0.48973305954825463,
-    "within_one": 0.9312114989733059,
-    "macro_f1": 0.45264175425696057,
+    "median_error": 0.43332791534493603,
+    "accuracy": 0.5328542094455853,
+    "within_one": 0.9537987679671458,
+    "macro_f1": 0.5008018767384249,
     "baseline_accuracy": 0.3459958932238193
   },
   "FC 24, al azar": {
     "cards": 974,
     "min_rating": 80,
-    "median_error": 0.30762313389745066,
-    "accuracy": 0.7186858316221766,
-    "within_one": 0.9722792607802875,
-    "macro_f1": 0.642045118513873,
+    "median_error": 0.28766960568097766,
+    "accuracy": 0.7176591375770021,
+    "within_one": 0.9804928131416838,
+    "macro_f1": 0.6438023926099,
     "baseline_accuracy": 0.4455852156057495
   },
   "FC 24, todas": {
     "cards": 2818,
     "min_rating": 80,
-    "median_error": 0.22752264675148903,
-    "accuracy": 0.7604684173172462,
-    "within_one": 0.985805535841022,
-    "macro_f1": 0.6899616127145058,
+    "median_error": 0.20502108398793195,
+    "accuracy": 0.7775017743080199,
+    "within_one": 0.9875798438608943,
+    "macro_f1": 0.7155524225400551,
     "baseline_accuracy": 0.4545777146912704
   }
 }

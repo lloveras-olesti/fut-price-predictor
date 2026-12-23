@@ -57,7 +57,7 @@ FUT Data (internet) o tus CSV
 app.py
 ```
 
-Un modelo de *gradient boosting* estima el logaritmo del precio. Los errores que comete con jugadores que no ha visto dicen cuánto fiarse de cada estimación: de ahí salen el intervalo y la probabilidad de cada rango. Las fronteras entre rangos caen en los huecos naturales del mercado de cada temporada.
+Un modelo de *gradient boosting* estima el logaritmo del precio. Los errores que comete con cartas cuyo precio no ha visto dicen cuánto fiarse de cada estimación: de ahí salen el intervalo y la probabilidad de cada rango. Las fronteras entre rangos caen en los huecos naturales del mercado de cada temporada.
 
 Todo se ejecuta en local. El reentrenamiento es manual, así que no hay servidor que mantener.
 
@@ -82,7 +82,7 @@ Lo que cambia cada año se resuelve así:
 
 ## Resultados en EA FC 24
 
-Examen final con 546 cartas de jugadores apartados desde el principio (2.818 cartas con precio en total, de junio de 2024):
+Examen final de la versión 1.1 frente a la original, con 546 cartas de jugadores apartados desde el principio (2.818 cartas con precio en total, de junio de 2024):
 
 | | Versión 1.0 | Versión 1.1 |
 |---|---|---|
@@ -93,18 +93,22 @@ Examen final con 546 cartas de jugadores apartados desde el principio (2.818 car
 
 Decir siempre el rango más frecuente acertaría el 47,1 % con cinco rangos. La mejora con 3 rangos no es estadísticamente concluyente; con 5, sí.
 
-### Primera medida en EA FC 27
+### Versión 1.2: el nombre del jugador
 
-Con las 974 cartas más valoradas que tienen mercado (diciembre de 2026) acierta el 56 % con 5 rangos. Son las más difíciles: con la misma selección de FC 24 acierta el 49 %, y con el mismo número de cartas al azar, el 72 %. El detalle está en el informe.
+El modelo tiene en cuenta lo que cuestan las otras cartas del mismo jugador. En cartas apartadas, eso baja un 9 % el error medio de precio cuando las hay, tanto en FC 24 como en FC 27. También se probó a penalizar el ritmo bajo por posición, a reforzar los estilos+ y a quitar las cartas de retos: no cambian el resultado.
+
+### EA FC 27
+
+Con las 974 cartas más valoradas que tienen mercado (diciembre de 2026) acierta el 64 % con 5 rangos. Son las más difíciles: con la misma selección de FC 24 acierta el 53 %, y con el mismo número de cartas al azar, el 72 %.
 
 El **[informe de mejoras (PDF)](docs/informe-mejoras.pdf)** explica qué aportó cada cambio, qué variables pesan más y dónde falla. Sus cifras se regeneran con `scripts/experimentos.py`.
 
-**Por qué la validación agrupa por jugador.** Un jugador suele tener varias cartas parecidas. Si unas caen en entrenamiento y otras en prueba, el modelo reconoce al jugador en vez de valorar la carta. Por lo mismo, la interfaz muestra para cada carta con precio la predicción de un modelo que no ha visto a ese jugador.
+**Cómo se evita hacer trampa al medir.** Cada carta se predice con un modelo que no ha visto su precio, ni el de su versión firmada, que lo revelaría. Sí puede ver el de otras cartas del jugador, como ocurre al usarlo. La interfaz muestra esa misma predicción y separa el acierto de los jugadores con y sin otras cartas.
 
 ## Qué ha cambiado respecto al TFM
 
 - **Error de posiciones corregido.** Se filtraba por subcadena, y buscar `LW` devolvía también los `LWB`: una de cada cuatro cartas del modelo de extremos izquierdos no era de un extremo.
-- **Validación sin fuga entre cartas del mismo jugador**, como se explica arriba.
+- **Validación más estricta**, como se explica arriba.
 - **Fuera el identificador de jugador** como variable: era el orden alfabético del nombre.
 - **Limpieza reproducible.** Había un paso manual por SQL Server, con copiar y pegar a un CSV; ahora es código con tests.
 - **Porteros incluidos**, que se habían quedado a medias.

@@ -9,7 +9,7 @@ from futprice import train as train_module
 from futprice.clean import clean, fix_encoding, load_cards, parse_date, parse_price, save_cards, split_words
 from futprice.collect import collect
 from futprice.config import ROOT, Season, SeasonError, create_season, load_season
-from futprice.features import Catalog, build_features
+from futprice.features import Catalog, PlayerHistory, build_features, card_keys
 from futprice.predict import load_model, load_results
 from futprice.train import band_probabilities, natural_cuts, predict_cards, price_scenarios, train
 
@@ -119,18 +119,36 @@ def test_scenarios_use_errors_of_similar_cards():
     assert probs.tolist() == [[1, 0, 0], [0, 0, 1], [0, 0, 1]]
 
 
-def test_players_never_cross_folds(monkeypatch):
-    groups = np.repeat(np.arange(40), 3)
-    x, seen = pd.DataFrame({"i": np.arange(120)}), []
+def player_cards():
+    rows = [("A", "Gold", 80), ("A", "Gold", 80), ("A", "TOTY", 90), ("B", "Gold", 85)]
+    return pd.DataFrame(rows, columns=["Name", "Release", "Rating"])
+
+
+def test_player_history_never_looks_at_the_card_itself():
+    cards = player_cards()  # las dos primeras son la versión normal y la firmada de una misma carta
+    history = PlayerHistory(cards, np.array([3.0, 3.2, 5.0, 4.0]))
+    x = history.add_to(cards[["Rating"]].astype(float), cards)
+    assert x["PlayerPrice"].tolist()[:3] == pytest.approx([5.0, 5.0, 3.1])
+    assert x["PlayerRatingGap"].tolist()[:3] == pytest.approx([-10, -10, 10])
+    assert np.isnan(x["PlayerPrice"].iloc[3])  # jugador sin otras cartas
+
+    new = pd.DataFrame({"Name": ["A", "C"], "Release": "Promo", "Rating": 95})
+    assert history.add_to(new[["Rating"]].astype(float), new)["PlayerPrice"].tolist()[0] == pytest.approx(4.05)
+
+
+def test_a_card_and_its_signed_version_never_cross_folds(monkeypatch):
+    cards = pd.concat([player_cards().assign(Name=f"J{i}") for i in range(30)], ignore_index=True)
+    keys, seen = card_keys(cards).to_numpy(), []
+    x = cards[["Rating"]].astype(float).assign(i=np.arange(len(cards)))
 
     def fake_predict(_, test_x):
-        assert not seen[-1] & set(groups[test_x["i"]])
+        assert not seen[-1] & set(keys[test_x["i"]])
         return np.zeros(len(test_x))
 
-    monkeypatch.setattr(train_module, "fit_models", lambda tx, *_: seen.append(set(groups[tx["i"]])))
+    monkeypatch.setattr(train_module, "fit_models", lambda tx, *_: seen.append(set(keys[tx["i"]])))
     monkeypatch.setattr(train_module, "predict_log", fake_predict)
     monkeypatch.setattr(train_module, "permutation_weights", lambda *_: {})
-    train_module.cross_validate(x, np.zeros(120), groups, [10])
+    train_module.cross_validate(cards, x, np.zeros(len(cards)), [10])
     assert len(seen) == train_module.FOLDS
 
 

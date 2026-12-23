@@ -10,7 +10,7 @@ import numpy as np
 from futprice.clean import load_cards
 from futprice.config import ROOT, load_season
 from futprice.features import Catalog, build_features
-from futprice.train import cross_validate, natural_cuts, player_groups, summary
+from futprice.train import cross_validate, natural_cuts, summary
 
 
 def measure(cards) -> dict:
@@ -18,7 +18,7 @@ def measure(cards) -> dict:
     price = cards["Price"].to_numpy(dtype=float)
     cuts = natural_cuts(cards["Price"], 5)
     x = build_features(cards, Catalog.of(cards))
-    estimate, probs, *_ = cross_validate(x, np.log10(price), player_groups(cards), cuts)
+    estimate, probs, *_ = cross_validate(cards, x, np.log10(price), cuts)
     error = float(np.median(np.abs(10**estimate / price - 1)))
     return {"cards": len(cards), "min_rating": int(cards["Rating"].min()), "median_error": error} | summary(
         price, probs, cuts

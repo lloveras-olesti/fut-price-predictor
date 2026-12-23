@@ -2,13 +2,14 @@
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder
 
 from futprice.clean import CATEGORICAL, NUMERIC, WORK_RATES
-from futprice.config import POSITIONS
+from futprice.config import POSITIONS, text_key
 
 WORK_RATE_VALUES = {"low": 0.0, "med": 0.5, "medium": 0.5, "high": 1.0}
 TEXT = ["Release", "MainPos", *CATEGORICAL]
@@ -27,6 +28,43 @@ class Catalog:
         releases = cards.groupby("Release")["Rating"].agg(["size", "median"])
         today = pd.to_datetime(cards["AddedOn"]).max() if "AddedOn" in cards else None
         return cls(releases, None if pd.isna(today) else today)
+
+
+def player_keys(cards: pd.DataFrame) -> pd.Series:
+    names = cards["Name"].map(text_key)
+    return cards["PlayerId"].astype("string").fillna(names) if "PlayerId" in cards else names
+
+
+def card_keys(cards: pd.DataFrame) -> pd.Series:
+    """Una clave por jugador, edición y valoración: la carta firmada y la normal comparten clave."""
+    rating = cards["Rating"].astype(float).map("{:.0f}".format)
+    return player_keys(cards) + "|" + cards["Release"].map(text_key) + "|" + rating
+
+
+class PlayerHistory:
+    """Lo que cuestan las otras cartas de cada jugador.
+
+    Recoge lo que los atributos no dicen: todas las cartas de Mbappé son caras. Una carta nunca se mira a sí misma ni
+    a su versión firmada, así que las mismas variables valen para entrenar y para predecir.
+    """
+
+    def __init__(self, cards: pd.DataFrame, log_price: np.ndarray):
+        table = pd.DataFrame({"player": player_keys(cards), "card": card_keys(cards), "price": log_price})
+        table["rating"] = cards["Rating"].astype(float)
+        table = table.groupby(["player", "card"])[["price", "rating"]].mean().reset_index()
+        self.cards = table.set_index("card")
+        self.totals = table.groupby("player")[["price", "rating"]].agg(["sum", "size"])
+
+    def add_to(self, x: pd.DataFrame, cards: pd.DataFrame) -> pd.DataFrame:
+        """Añade el precio medio (log) de las otras cartas del jugador y cuánto las supera esta en valoración."""
+        player, own = player_keys(cards), self.cards.reindex(card_keys(cards))
+        count = player.map(self.totals["price", "size"]).fillna(0).to_numpy(float) - own["price"].notna().to_numpy()
+        mean = {
+            c: (player.map(self.totals[c, "sum"]).to_numpy(float) - own[c].fillna(0).to_numpy())
+            / np.where(count > 0, count, np.nan)
+            for c in ("price", "rating")
+        }
+        return x.assign(PlayerPrice=mean["price"], PlayerRatingGap=x["Rating"].to_numpy() - mean["rating"])
 
 
 def build_features(cards: pd.DataFrame, catalog: Catalog) -> pd.DataFrame:
@@ -61,6 +99,7 @@ def variable_groups(x: pd.DataFrame) -> dict[str, list[str]]:
     """Variables que se estudian juntas al medir su peso, porque dicen lo mismo de varias formas."""
     faces_and_details = [c for c in NUMERIC if c in x and c not in ("Rating", "Skills", "WeakFoot", "Height")]
     groups = {
+        "Jugador (sus otras cartas)": ["PlayerPrice", "PlayerRatingGap"],
         "Edición de la carta": ["Release", "Group", "ReleaseSize", "ReleaseRating"],
         "Holograma o firma": ["Hologram"],
         "Valoración": ["Rating", "RatingVsRelease"],
