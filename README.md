@@ -28,10 +28,12 @@ La interfaz tiene tres pestañas:
 ## Sincronizar EA FC 27
 
 ```powershell
-.\sync.bat fc27
+.\sync.bat fc27 --full
 ```
 
-Descarga las cartas en venta de valoración 80 o más con su precio, limpia los datos y reentrena. Repítelo cuando quieras actualizar.
+Descarga las cartas en venta de valoración 80 o más con su precio, limpia los datos y reentrena.
+
+**Cuándo actualizar: una vez por semana, los viernes a las 20:00** (hora de Barcelona). Las cartas nuevas salen los viernes a las 19:00, así que a esa hora ya están en el mercado. No hace falta hacerlo cada día. La sincronización se lanza a mano: no hay ninguna tarea programada.
 
 La fuente es [FUT Data](https://datafluxor.com/fut-data), un servicio independiente con una API pensada para programas (EA no ofrece ninguna API pública de precios). La primera vez pide una clave, que se crea gratis en su web, en *Workspace > API access*. Se guarda fuera del repositorio, en `~/.futprice/`, o donde indique `key_file` en un `local.toml`.
 
@@ -39,9 +41,11 @@ El cupo gratuito es de 1.000 peticiones y cada una trae como mucho 1.000 cartas,
 
 | Orden | Peticiones | Qué hace |
 |---|---|---|
-| `.\sync.bat fc27 --full` | 3 | Descarga el catálogo (unas 2.600 cartas) o renueva todos los precios |
-| `.\sync.bat fc27` | 1 | Renueva los 1.000 precios más atrasados y recoge cartas nuevas |
-| `.\sync.bat fc27 --offline` | 0 | Reentrena con lo ya descargado |
+| `.\sync.bat fc27 --full` | 3 | **La de cada viernes.** Renueva todos los precios y recoge todas las cartas nuevas (unas 2.600 en total) |
+| `.\sync.bat fc27` | 1 | Renueva los 1.000 precios más atrasados. De las cartas nuevas, solo trae las de esa franja de precio |
+| `.\sync.bat fc27 --offline` | 0 | Reentrena con lo ya descargado, por ejemplo tras cambiar los rangos |
+
+A tres peticiones por semana, el cupo da para unas 330 semanas. Si el catálogo crece, `--full` gastará alguna más.
 
 Todo queda guardado en el equipo: una descarga interrumpida continúa donde se quedó y nada se paga dos veces. `max_requests` y `min_rating` se cambian en `seasons/fc27.toml`.
 
@@ -79,7 +83,7 @@ Lo que cambia cada año se resuelve así:
 | Inflación del mercado | Las fronteras de precio se recalculan, o se fijan en el `.toml` |
 | Promociones, clubes, ligas y estilos nuevos | Se aprenden de los datos; no hay listas escritas a mano |
 | Atributos que aparecen o desaparecen | Se usan solo las columnas presentes |
-| Más o menos detalle | `price_ranges` en el `.toml`, de 2 a 10 rangos |
+| Más o menos detalle | `price_ranges` en el `.toml`, de 2 a 10 rangos (FC 27 usa 6; FC 24, 5) |
 
 ## Resultados en EA FC 24
 
@@ -94,18 +98,20 @@ Examen final de la versión 1.1 frente a la original, con 546 cartas de jugadore
 
 Decir siempre el rango más frecuente acertaría el 47,1 % con cinco rangos. La mejora con 3 rangos no es estadísticamente concluyente; con 5, sí.
 
-### Versión 1.2: mercado actual de EA FC 27
+### Mercado actual de EA FC 27
 
-Con las 2.581 cartas en venta de valoración 80 o más (23 de diciembre de 2026) y 5 rangos:
+Con las 2.581 cartas en venta de valoración 80 o más (23 de diciembre de 2026):
 
-| | EA FC 27 | EA FC 24 |
+| | EA FC 27, 6 rangos | EA FC 24, 5 rangos |
 |---|---|---|
-| Acierta el rango | **82 %** | 77 % |
+| Acierta el rango | **81 %** | 77 % |
 | Acierta o queda al lado | **99 %** | 99 % |
 | Error mediano del precio | **16 %** | 21 % |
 | Decir siempre el rango más frecuente | 35 % | 45 % |
 
-Esta versión tiene en cuenta lo que cuestan las otras cartas del mismo jugador, que baja algo el error en ambas temporadas. También se midieron, y se descartaron, estas ideas: penalizar el ritmo bajo por posición, reforzar los estilos+, quitar las cartas de retos, no entrenar con las de la última semana y usar otros algoritmos.
+En FC 27, pasar de 5 a 6 rangos da más detalle sin perder acierto apreciable (81,6 % con 5 y 81,2 % con 6). Las fronteras quedan en 1.500, 7.100, 35.000, 140.000 y 660.000 monedas, y se recalculan en cada sincronización.
+
+Desde la versión 1.2, el modelo tiene en cuenta lo que cuestan las otras cartas del mismo jugador, que baja algo el error en ambas temporadas. También se midieron, y se descartaron, estas ideas: penalizar el ritmo bajo por posición, reforzar los estilos+, quitar las cartas de retos, no entrenar con las de la última semana y usar otros algoritmos.
 
 El **[informe de mejoras (PDF)](docs/informe-mejoras.pdf)** explica qué aportó cada cambio, qué variables pesan más y dónde falla. Sus cifras se regeneran con `scripts/experimentos.py`.
 

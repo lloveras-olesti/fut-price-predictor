@@ -1,4 +1,4 @@
-"""Compone docs/informe-mejoras.pdf con las cifras de scripts/experimentos.py y del último entrenamiento de FC 24.
+"""Compone docs/informe-mejoras.pdf con las cifras de los otros scripts y del último entrenamiento de FC 24 y FC 27.
 
 Uso: python scripts/informe_pdf.py      (necesita `pip install playwright` y `playwright install chromium`)
 """
@@ -19,7 +19,7 @@ E27 = json.loads((ROOT / "docs/experimentos_fc27.json").read_text(encoding="utf-
 HYPOTHESES = [json.loads((ROOT / f"docs/hipotesis_{s}.json").read_text(encoding="utf-8")) for s in ("fc24", "fc27")]
 METHODS = [json.loads((ROOT / f"docs/metodos_{s}.json").read_text(encoding="utf-8")) for s in ("fc24", "fc27")]
 M27 = json.loads((ROOT / "models/fc27/metrics.json").read_text(encoding="utf-8"))
-
+R24, R27 = len(M["cuts"]) + 1, len(M27["cuts"]) + 1
 
 
 def pct(v: float, digits: int = 1) -> str:
@@ -118,10 +118,10 @@ def main() -> None:
     x27 = E27["exam"]
     low27, high27 = (round(v * 100) for v in x27["ci95_gain_same_5"])
     seasons = table(
-        ["Validación cruzada, versión 1.2", "Cartas", "Acierta", "Acierta o queda al lado", "Error mediano de precio"],
+        ["Validación cruzada", "Cartas", "Acierta", "Acierta o queda al lado", "Error mediano de precio"],
         [
             [name, format_price(m["cards"]), pct(m["accuracy"]), pct(m["within_one"]), error]
-            for season, metrics in (("FC 27", M27), ("FC 24", M))
+            for season, metrics in ((f"FC 27, {R27} rangos", M27), (f"FC 24, {R24} rangos", M))
             for name, m, error in (
                 (season, metrics["overall"] | {"cards": metrics["cards_with_price"]}, pct(metrics["median_error"], 0)),
                 ("— jugadores con otras cartas", metrics["by_player"]["known"], ""),
@@ -183,7 +183,7 @@ def main() -> None:
             for who, e in h["exam"].items() if who != "todas"
         ],
     )
-    page = f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>Informe de mejoras · versión 1.2</title><style>
+    page = f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>Informe de mejoras</title><style>
 @page {{ size: A4; margin: 18mm 17mm }}
 body {{ font: 10.3pt/1.5 "Segoe UI", system-ui, sans-serif; color: {INK}; margin: 0 }}
 h1 {{ font-size: 21pt; line-height: 1.2; margin: 0 0 2mm }} h2 {{ font-size: 14pt; margin: 8mm 0 2mm; break-after: avoid }}
@@ -201,7 +201,7 @@ td {{ border-bottom: 1px solid #e2e2e2; padding: 1.5mm 2mm 1.5mm 0; vertical-ali
 <h1>Predictor de precios de Ultimate Team: mejoras y resultados</h1>
 <p class="sub">Informe de resultados. {format_price(M27["cards_with_price"])} cartas de EA FC 27 (23 de diciembre de 2026) y {format_price(M["cards_with_price"])} de EA FC 24 (junio de 2024), todas con precio.</p>
 <div class="tiles">
-<div><b>5 rangos</b><span>de precio, en lugar de 3</span></div>
+<div><b>{R27} rangos</b><span>de precio en FC 27 y {R24} en FC 24, en lugar de 3</span></div>
 <div><b>{pct(M27["overall"]["accuracy"], 0)}</b><span>acierta el rango en FC 27; en FC 24, el {pct(M["overall"]["accuracy"], 0)}</span></div>
 <div><b>{pct(M27["overall"]["within_one"], 0)}</b><span>acierta en FC 27, o se queda en el rango de al lado</span></div>
 </div>
@@ -210,9 +210,10 @@ y la primera sincronización con el proceso nuevo gastó una. La última idea pr
 
 <h2>Resultados actuales</h2>
 {seasons}
+<p>Los {R27} rangos de FC 27 se separan en {" · ".join(format_price(c) for c in M27["cuts"])} monedas.</p>
 <p>Los jugadores con varias cartas aciertan menos porque suelen tener ediciones especiales y caras, que son las difíciles. Las cartas únicas son
 a menudo oros corrientes de precio bajo. Por la misma razón, la primera prueba con las 1.000 cartas más valoradas daba peor resultado.</p>
-<ul><li><b>Frente a la versión 1.0, en FC 27:</b> con {E27["exam_cards"]} cartas de jugadores apartados, la 1.1 acierta el {pct(x27["new"]["5"]["accuracy"], 0)} y la 1.0 el {pct(x27["v1"]["5"]["accuracy"], 0)}:
+<ul><li><b>Frente a la versión 1.0, en FC 27 y con 5 rangos:</b> con {E27["exam_cards"]} cartas de jugadores apartados, la 1.1 acierta el {pct(x27["new"]["5"]["accuracy"], 0)} y la 1.0 el {pct(x27["v1"]["5"]["accuracy"], 0)}:
 entre {low27} y {high27} puntos de ventaja, con un 95 % de confianza.</li>
 <li><b>Precios falsos eliminados.</b> El servicio da un precio a cartas que no se venden, como iconos «a 750 monedas». Se quedan sin precio.</li>
 <li><b>Carta firmada:</b> se trata como un artículo distinto, porque tiene otro precio.</li></ul>
@@ -260,10 +261,10 @@ carta e ignoraba su fecha de salida. La edición es decisiva: dos cartas parecid
 <p>La edición y la valoración mandan. No aportan nada apreciable: {negligible}. En el caso de la posición, es probable que
 los atributos ya la delaten. Estos pesos indican de qué se sirve el modelo, no qué causa el precio.</p>
 
-<h2>Cuántos rangos usar (FC 24)</h2>
+<h2>Cuántos rangos usar</h2>
 {ranges}
-<p>Cinco es el equilibrio elegido: con seis o siete el acierto cae más rápido. En FC 27, seis aciertan prácticamente lo mismo
-que cinco ({pct(x27["new"]["6"]["accuracy"], 0)} y {pct(x27["new"]["5"]["accuracy"], 0)} en su examen), así que ahí hay margen para uno más. Se cambia con una línea, <code>price_ranges</code>,
+<p>La tabla es de FC 24, donde cinco es el equilibrio elegido: con seis o siete el acierto cae más rápido. <b>En FC 27 se usan seis</b>, porque aciertan
+prácticamente lo mismo que cinco ({pct(x27["new"]["6"]["accuracy"], 0)} y {pct(x27["new"]["5"]["accuracy"], 0)} en su examen) y dan más detalle. Se cambia con una línea, <code>price_ranges</code>,
 en el fichero de la temporada. Las fronteras se recalculan con el mercado de cada año.</p>
 
 <h2>Dónde sigue fallando (FC 24)</h2>
@@ -286,8 +287,9 @@ añade dependencias.</p>
 como mucho 1.000 cartas, y la descarga de todo el mercado en una sola es exclusiva de un plan de pago. El proceso está pensado para gastar lo mínimo:</p>
 <ul><li><b>El catálogo se descarga una sola vez</b> y se guarda en el equipo. Si se interrumpe, continúa donde se quedó.</li>
 <li><b>Solo cartas de valoración 80 o más:</b> unas 2.600 de las 21.353 con precio. Las demás son cartas corrientes, que supongo baratas; no las he descargado para comprobarlo.</li>
-<li><b>Cada sincronización gasta una petición</b> y renueva los 1.000 precios más atrasados, además de recoger cartas nuevas. Con tres
-sincronizaciones se renueva todo el mercado; <code>--full</code> lo hace de una vez, con tres peticiones.</li>
+<li><b>Actualización semanal, los viernes a las 20:00</b> (hora de Barcelona), una hora después de que salgan las cartas nuevas. No hace falta hacerla cada día.
+Con <code>--full</code> gasta tres peticiones, renueva todos los precios y recoge todas las cartas nuevas.</li>
+<li><b>La sincronización corta gasta una petición:</b> renueva los 1.000 precios más atrasados y solo trae las cartas nuevas de esa franja de precio.</li>
 <li><b><code>--offline</code></b> reentrena sin gastar ninguna.</li></ul>
 
 <h2>Cómo se ha medido</h2>

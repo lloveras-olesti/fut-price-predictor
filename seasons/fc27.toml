@@ -8,4 +8,4 @@ max_requests = 1
 
 # Valoración mínima de las cartas que se descargan. Bajarla gasta más peticiones.
 min_rating = 80
-price_ranges = 5
+price_ranges = 6
